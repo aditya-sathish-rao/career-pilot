@@ -246,9 +246,10 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
     const fragment = (parts[index] ?? '').replace(/\u001f/g, '.')
     const trimmed = fragment.trim()
     const delimiter = index > 0 ? parts[index - 1] : ''
-    const bulletStart = /^[-*\u2022\u2013\u2014]/.test(trimmed)
-    const numberedStart = /^\d+\s*[.)]\s+/.test(trimmed)
-    const numberMarker = current !== null && (inList || /\n/.test(delimiter)) && /^\d+$/.test(trimmed)
+    const bulletStart = /^[-+*\u2022\u2013\u2014]/.test(trimmed)
+    const numberedStart = /^(?:\d+\s*[:.)]|\(\s*[A-Za-z\d]\s*\)|[A-Za-z]\s*\))\s+/.test(trimmed)
+    const markerOnly = /^(?:\d+|[A-Za-z]|\(\s*[A-Za-z\d]\s*\))$/.test(trimmed) || /^\d+\s*:$/.test(trimmed)
+    const numberMarker = markerOnly && (current !== null || inList || /\n/.test(delimiter))
     const pendingBody = listItemPending
     const qualifies = PROFESSIONAL_PATTERN.test(fragment) || YEAR_PATTERN.test(fragment) ||
       MANDATORY_PATTERN.test(fragment) || QUALIFICATION_PATTERN.test(fragment)
@@ -262,13 +263,13 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
       else if (inList && !(qualifies && sentenceBoundary)) continuation = true
       else if (newlineContinuation) continuation = true
     }
-    if (!continuation && !qualifies) {
+    if (!continuation && !qualifies && !listStart && !numberMarker) {
       current = null
       inList = false
       listItemPending = false
       continue
     }
-    const terms = relevanceTerms(fragment.replace(YEAR_PATTERN, ' '))
+    const terms = numberMarker ? new Set<string>() : relevanceTerms(fragment.replace(YEAR_PATTERN, ' '))
     const headerColon = qualifies && /:\s*$/.test(trimmed)
     if (continuation && current !== null) {
       for (const term of terms) current.add(term)

@@ -883,6 +883,66 @@ test('period-delimited list siblings without newlines are not dropped', async ()
   assert.equal(plainLineBoth.decision, 'draft')
 })
 
+test('lettered, colon-numbered and plus list items are not dropped', async () => {
+  const letterProfile = structuredClone(profile)
+  letterProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes and Docker services in production.'}
+  )
+  letterProfile.resumes.backend.push('p2', 'p3')
+
+  const letteredJob = {
+    ...jobs[1], id:'demo:37', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. a. Kubernetes in production. b. Docker in production.'
+  }
+  const letteredRust = await match(letterProfile, letteredJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the lettered Kubernetes and Docker items.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(letteredRust.decision, 'hold')
+  assert.equal(letteredRust.reason, 'uncertain-mandatory-requirement')
+  const letteredBoth = await match(letterProfile, letteredJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust, Kubernetes and Docker evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(letteredBoth.decision, 'draft')
+
+  const colonJob = {
+    ...jobs[1], id:'demo:38', title:'Software Engineer',
+    description:'Requires professional Rust experience:\n1: Kubernetes in production.'
+  }
+  const colonRust = await match(letterProfile, colonJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the colon-numbered Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(colonRust.decision, 'hold')
+
+  const plusJob = {
+    ...jobs[1], id:'demo:39', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. Our team values great communication. + Kubernetes in production.'
+  }
+  const plusRust = await match(letterProfile, plusJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the plus Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(plusRust.decision, 'hold')
+  const plusBoth = await match(letterProfile, plusJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(plusBoth.decision, 'draft')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

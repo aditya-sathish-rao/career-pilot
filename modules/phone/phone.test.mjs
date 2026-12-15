@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {create, createFileStore} from './index.ts'
+import {create, createFileStore, notify} from './index.ts'
 
 const DIGEST = 'a'.repeat(64)
 const config = {
@@ -189,6 +189,12 @@ test('a crash between delivery and acknowledgement may repeat a notification but
   assert.deepEqual(sent[0], sent[1])
   const payload = JSON.stringify(sent[0])
   assert.ok(!/approve|reject|apply|submit|decision/i.test(payload))
+})
+
+test('named notify export exists and fails closed when unconfigured', async () => {
+  assert.equal(typeof notify, 'function')
+  await rejectsWith(notify('demo:1', DIGEST), 'unconfigured')
+  await rejectsWith(notify('demo:1', DIGEST), 'unconfigured')
 })
 
 test('file store persists acknowledgement across instances and retains failed delivery', async () => {

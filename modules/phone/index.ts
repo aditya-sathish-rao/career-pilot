@@ -148,6 +148,11 @@ const sendWithTimeout = (transport: Transport, packet: NoticePacket, timeoutMs: 
       )
   })
 
+export const notify = async (jobIdInput: string, digestInput: string): Promise<void> => {
+  validateInput(jobIdInput, digestInput)
+  fail('unconfigured')
+}
+
 export const create = (options: PhoneOptions): PhonePort => {
   if (!options || typeof options !== 'object') return fail('invalid-options')
   if (typeof options.transport !== 'function') fail('invalid-transport')

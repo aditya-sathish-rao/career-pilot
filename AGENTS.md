@@ -1,5 +1,7 @@
 # Working agreement
 
+[Automic Vault](docs/automic-vault.md) is the only credential source. Use fake transports during development. Never request, inspect or inject live keys into agent tasks.
+
 Use lowercase kebab-case for project names, directories, file stems, skill IDs, npm scripts and project-owned multiword JSON keys. Quote hyphenated TypeScript properties and use bracket access. Use camelCase for executable identifiers and PascalCase for types because hyphens are operators. Preserve AGENTS.md, README.md, SKILL.md, tool-required filenames and upstream API names. Run npm test before handoff.
 
 Consult [skill selection](docs/skills.md) for the assigned ticket. Follow the local fallback when a skill is unavailable. No automatic installs or nested agent dispatch.

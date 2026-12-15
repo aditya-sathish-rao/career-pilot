@@ -32,7 +32,7 @@ test('sample references resolve and expected results align',()=>{
   }
 })
 test('local documentation links resolve',()=>{
-  for(const path of ['README.md','AGENTS.md',...['fleet','owner','architecture','review','tasks','skills'].map(n=>'docs/'+n+'.md')]){
+  for(const path of ['README.md','AGENTS.md',...['fleet','owner','architecture','review','tasks','skills','automic-vault'].map(n=>'docs/'+n+'.md')]){
     for(const [,url] of read(path).matchAll(/\]\(([^)]+)\)/g)){
       if(!url.startsWith('https://')) assert.ok(existsSync(resolve(dirname(path),url)),url)
     }
@@ -57,4 +57,11 @@ test('project paths, package and sample JSON fields use kebab-case',()=>{
     }
   }
   check(fixture)
+})
+test('every agent brief includes the Vault policy and offline boundary',()=>{
+  for(const [id] of tasks){
+    const brief=execFileSync(process.execPath,['scripts/brief.mjs',id],{encoding:'utf8'})
+    assert.match(brief,/docs\/automic-vault\.md/)
+    assert.match(brief,/fake transports and no live credentials/)
+  }
 })

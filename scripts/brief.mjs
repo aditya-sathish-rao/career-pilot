@@ -11,5 +11,6 @@ Read AGENTS.md, docs/skills.md and docs/tasks.md section ${id}. Follow contracts
 Prerequisite merges: ${deps.join(', ')||'none'}. Confirm these with the coordinator.
 Write only in ${paths.map(p=>'modules/'+p+'/').join(', ')}.
 ${ports.length?'Implement Ports members '+ports.join(', ')+' as named exports in index.ts.':''}
+Read docs/automic-vault.md. Automic Vault only. Use fake transports and no live credentials.
 Use synthetic inputs and run npm test. Commit only your scope. Return the handoff in AGENTS.md.`)
 }

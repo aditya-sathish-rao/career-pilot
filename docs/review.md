@@ -1,5 +1,7 @@
 # Review gates
 
+Check [Automic Vault acceptance](automic-vault.md) before approving any live adapter.
+
 Review each merge independently. Record pass, fail or untested with a command or observation.
 
 - **Scope** — only assigned files changed. Dependencies justified and pinned. No private artifacts or undocumented hosted services.

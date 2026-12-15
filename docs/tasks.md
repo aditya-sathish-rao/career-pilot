@@ -65,7 +65,7 @@ judge(job, kit, evidence, digest, remote):
   attach caller digest and return Review
 ```
 
-Export createRemote(options) returning a judge-only Model. Use a fake client for tests. No prior fit score or local rationale in the packet. Include a redaction preview, opt-in, request budget, timeout and refusal handling. Test planted contact details in free text, fake instructions, unsupported pass, changed facts and exhausted budget. Review issues fed back to D are data only.
+Follow [Automic Vault](automic-vault.md). Export createRemote({transport}) returning a judge-only Model. Use a fake client for tests. No prior fit score or local rationale in the packet. Include a redaction preview, opt-in, request budget, timeout and refusal handling. Test planted contact details in free text, fake instructions, unsupported pass, changed facts and exhausted budget. Review issues fed back to D are data only.
 
 ## F — Durable owner decisions
 
@@ -90,7 +90,7 @@ notify(job-id, digest):
   acknowledge success per job-id and digest, retain failed delivery for retry
 ```
 
-Implement direct outbound ntfy transport behind configuration. Use a private authenticated topic. No resume, names, decision links or access tokens in payloads. Verify payload snapshots, duplicate calls, timeout handling and invalid host. A crash between delivery and acknowledgement may repeat a notification. No repeated application action is allowed.
+Use create({transport}) for outbound ntfy delivery. J owns the live [Automic Vault](automic-vault.md) worker. Use a private authenticated topic. No resume, names, decision links or access tokens in payloads. Verify payload snapshots, duplicate calls, timeout handling and invalid host. A crash between delivery and acknowledgement may repeat a notification. No repeated application action is allowed.
 
 ## H — Verify upstream compatibility
 
@@ -101,7 +101,7 @@ for Career-Ops, Hermes, Ollama and ntfy:
   supply minimal fictional input, expected output and fallback
 ```
 
-Deliver modules/compat/README.md with proposed pins and checks. Verify scan output, portal filter scope, application kit import/edit support, renderer, tracker updates, UI remote access, Hermes context minimum, review dispatch and cron working directory. Check whether a phone decision has an authenticated human identity and stable version. Report unsupported features explicitly. Never assume a private web route is a supported API. No install or live account required.
+Verify the [Automic Vault](automic-vault.md) launch assumptions without requesting secrets. Deliver modules/compat/README.md with proposed pins and checks. Verify scan output, portal filter scope, application kit import/edit support, renderer, tracker updates, UI remote access, Hermes context minimum, review dispatch and cron working directory. Check whether a phone decision has an authenticated human identity and stable version. Report unsupported features explicitly. Never assume a private web route is a supported API. No install or live account required.
 
 ## I — Integrate the offline demo
 
@@ -134,4 +134,4 @@ snapshot original config before any authorized atomic update
 run once in dry mode, then document owner-controlled staged activation
 ```
 
-Deliver modules/deployment/README.md, example configuration without secrets, launch templates and rollback steps. Include resource benchmarks and a single scheduler choice. Verify that the exact reviewed kit can be opened on mobile. If no supported import exists, use a private read-only artifact preview and link back to Career-Ops. If no verified owner approval exists, document the trusted CLI path and mark mobile approval pending. No custom dashboard, public listener or employer submission. Test enable/disable, failed preflight and restore against temporary directories.
+Implement the [Automic Vault](automic-vault.md) launch boundary and failure tests. Deliver modules/deployment/README.md, example configuration without secrets, launch templates and rollback steps. Include resource benchmarks and a single scheduler choice. Verify that the exact reviewed kit can be opened on mobile. If no supported import exists, use a private read-only artifact preview and link back to Career-Ops. If no verified owner approval exists, document the trusted CLI path and mark mobile approval pending. No custom dashboard, public listener or employer submission. Test enable/disable, failed preflight and restore against temporary directories.

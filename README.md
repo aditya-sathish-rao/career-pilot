@@ -6,6 +6,8 @@ A personal job search assistant for a headless M2 Pro Mac mini with 16 GB RAM. T
 
 ## Start here
 
+[Automic Vault policy and worker boundaries](docs/automic-vault.md) apply to all integrations. Development requires no live application credentials.
+
 From this directory with Node 24 and npm, run the following. No installation needed.
 
 ```sh

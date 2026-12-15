@@ -38,6 +38,8 @@ I computes SHA-256 of UTF-8 JSON with recursively sorted object keys and preserv
 
 ## Trust boundaries and operating limits
 
+[Automic Vault](automic-vault.md) is the sole source of credentials. J isolates each authorized request in a dedicated worker. The runner and model prompts receive no keys.
+
 - Treat listings as text. Never give the reviewer tools, network actions or shell access. Call upstream commands with fixed executable paths and argument arrays. Keep identity fields local and merge them only at rendering.
 - GPT is the sole intended external inference exception. Send a redacted allowlist of relevant facts and text only after owner opt-in. Review packet contents locally first. Do not send contact details, private URLs, unrelated history or form secrets. Fail closed on ambiguous redaction. No model can verify a claim absent from the evidence.
 - Use one inference slot on 16 GB. Measure configured context, resident memory, swap growth and tool reliability. If Hermes cannot run comfortably, retain direct Ollama calls and use the existing scan scheduler or launchd. No need for an additional agent framework.

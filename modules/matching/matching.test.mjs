@@ -996,6 +996,153 @@ test('needed fragments and lettered markers after prose are not dropped', async 
   assert.equal(compactLettered.decision, 'hold')
 })
 
+test('multi-character and unicode list markers are not dropped', async () => {
+  const markerProfile = structuredClone(profile)
+  markerProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services in production.'},
+    {id:'p4', level:'professional', text:'Five years of professional Docker services in production.'}
+  )
+  markerProfile.resumes.backend.push('p2', 'p3', 'p4')
+
+  const romanJob = {
+    ...jobs[1], id:'demo:43', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. ii. Kubernetes in production.'
+  }
+  const romanRust = await match(markerProfile, romanJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the roman-numeral Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(romanRust.decision, 'hold')
+
+  const unicodeJob = {
+    ...jobs[1], id:'demo:44', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. \u25aa Kubernetes in production. \u2713 Docker in production.'
+  }
+  const unicodeRust = await match(markerProfile, unicodeJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the unicode-bullet Kubernetes and Docker items.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(unicodeRust.decision, 'hold')
+
+  const compoundJob = {
+    ...jobs[1], id:'demo:45', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. 1a. Kubernetes in production.'
+  }
+  const compoundRust = await match(markerProfile, compoundJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the compound-marker Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(compoundRust.decision, 'hold')
+
+  const abbreviationJob = {
+    ...jobs[1], id:'demo:46', title:'Software Engineer',
+    description:'Requires five years of professional experience with Rust, e.g. Kubernetes in production.'
+  }
+  const abbreviationRust = await match(markerProfile, abbreviationJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the e.g. Kubernetes term.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(abbreviationRust.decision, 'hold')
+})
+
+test('should-have and prerequisite fragments are not dropped', async () => {
+  const prerequisiteProfile = structuredClone(profile)
+  prerequisiteProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services in production.'}
+  )
+  prerequisiteProfile.resumes.backend.push('p2', 'p3')
+
+  const shouldJob = {
+    ...jobs[1], id:'demo:47', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. Candidates should have production Kubernetes experience.'
+  }
+  const shouldRust = await match(prerequisiteProfile, shouldJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the should-have Kubernetes fragment.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(shouldRust.decision, 'hold')
+  const shouldBoth = await match(prerequisiteProfile, shouldJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and production Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(shouldBoth.decision, 'draft')
+
+  const prerequisiteJob = {
+    ...jobs[1], id:'demo:48', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. Kubernetes experience is a prerequisite.'
+  }
+  const prerequisiteRust = await match(prerequisiteProfile, prerequisiteJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the prerequisite Kubernetes fragment.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(prerequisiteRust.decision, 'hold')
+})
+
+test('domain nouns design and data stay in requirement terms', async () => {
+  const domainProfile = structuredClone(profile)
+  domainProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional visual merchandising for retail stores.'},
+    {id:'p3', level:'professional', text:'Five years of professional visual design services.'},
+    {id:'p4', level:'professional', text:'Five years of professional financial analysis for a bakery chain.'},
+    {id:'p5', level:'professional', text:'Five years of professional data analysis services.'}
+  )
+  domainProfile.resumes.backend.push('p2', 'p3', 'p4', 'p5')
+
+  const designJob = {
+    ...jobs[1], id:'demo:49', title:'Designer',
+    description:'Requires five years of professional visual design experience.'
+  }
+  const merchandising = await match(domainProfile, designJob, async () => ({
+    decision:'draft',
+    reason:'Cites visual merchandising for a visual design requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(merchandising.decision, 'hold')
+  const design = await match(domainProfile, designJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional visual design evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(design.decision, 'draft')
+
+  const dataJob = {
+    ...jobs[1], id:'demo:50', title:'Analyst',
+    description:'Requires five years of professional experience with data analysis.'
+  }
+  const financial = await match(domainProfile, dataJob, async () => ({
+    decision:'draft',
+    reason:'Cites financial analysis without data experience.',
+    'resume-id':'backend',
+    'evidence-ids':['p4']
+  }))
+  assert.equal(financial.decision, 'hold')
+  const data = await match(domainProfile, dataJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional data analysis evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p5']
+  }))
+  assert.equal(data.decision, 'draft')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

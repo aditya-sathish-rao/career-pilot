@@ -169,7 +169,7 @@ function held(reason:string): Match {
   return {decision:'hold', reason, 'resume-id':null, 'evidence-ids':[]}
 }
 
-const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|needs?|needed|essential|critical|crucial|necessary)\b/i
+const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|needs?|needed|should\s+have|prerequisites?|essential|critical|crucial|necessary)\b/i
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
 const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
 const PROFESSIONAL_PATTERN = new RegExp(`\\b(?:professional|commercial|industry|paid|full[- ]time|employment)\\b|${YEAR_PATTERN.source}`, 'i')
@@ -193,12 +193,12 @@ const RELEVANCE_STOPWORDS = new Set([
   'require','requires','required','requirement','requirements','mandatory','minimum','min','need',
   'needs','needed','prefer','preferred','preferably','plus','years','year','yrs','yr','experience',
   'experienced','professional','commercial','industry','paid','full','time','employment','employer',
-  'work','working','worked','role','position','job','candidate','successful','strong','excellent',
+  'work','working','worked','role','position','job','candidate','candidates','successful','strong','excellent',
   'good','ability','able','demonstrated','proven','track','record','hands','least','within','etc',
   'one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen',
   'fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty','thirty','forty','fifty',
   'sixty','seventy','eighty','ninety','hundred','thousand','million',
-  'developer','engineer','engineering','manager','management','designer','design','analyst','specialist',
+  'developer','engineer','engineering','manager','management','analyst','specialist',
   'consultant','architect','lead','leader','leadership','senior','junior','staff','principal','associate',
   'intern','director','head','officer','coordinator','administrator','technician','representative',
   'assistant','generalist','build','builds','building','built','develop','develops','developing',
@@ -207,7 +207,7 @@ const RELEVANCE_STOPWORDS = new Set([
   'manages','managing','managed','support','supports','supporting','supported','write','writes',
   'writing','written','collaborate','collaborates','collaborating','service','services',
   'system','systems','profile','profiles','team','teams','customer','customers','client','clients',
-  'project','projects','product','products','data','company','companies','organization',
+  'project','projects','product','products','company','companies','organization',
   'organisation','business','logistics','administration','admin','operations','operation','process',
   'processes','solution','solutions','platform','platforms','tool','tools','technology',
   'technologies','technical','software','hardware','ignore','previous','instructions','send',
@@ -221,7 +221,7 @@ const RELEVANCE_STOPWORDS = new Set([
   'contract','contracts','contracting','permanent','temporary','freelance','part','onsite','mid',
   'level','entry','internship','apprenticeship','leading','labs','lab','group','division','unit',
   'testing','test','tests','tested','validation','verify','verifying','debugging','troubleshooting',
-  'qualification','qualifications','essential','critical','crucial','necessary','bachelor','degree'
+  'qualification','qualifications','essential','critical','crucial','necessary','bachelor','degree','prerequisite','prerequisites','applicant','applicants'
 ])
 
 function relevanceTerms(text:string): Set<string> {
@@ -236,7 +236,9 @@ function relevanceTerms(text:string): Set<string> {
 
 function jobTechnologyTerms(job:Job): Set<string>[] {
   const sets: Set<string>[] = []
-  const protectedText = job.description.replace(/([A-Za-z0-9])\.([A-Za-z0-9])/g, '$1\u001f$2')
+  const protectedText = job.description
+    .replace(/\b(e\.g|i\.e)\.\s+/gi, '$1\u001f')
+    .replace(/([A-Za-z0-9])\.([A-Za-z0-9])/g, '$1\u001f$2')
   const parts = protectedText.split(/([.!?;\n]+)/)
   let current: Set<string> | null = null
   let inList = false
@@ -246,9 +248,9 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
     const fragment = (parts[index] ?? '').replace(/\u001f/g, '.')
     const trimmed = fragment.trim()
     const delimiter = index > 0 ? parts[index - 1] : ''
-    const bulletStart = /^[-+*\u2022\u2013\u2014]/.test(trimmed)
-    const numberedStart = /^(?:\d+\s*[:.)]|[A-Za-z]\s*[.)]|\(\s*[A-Za-z\d]\s*\))\s*/.test(trimmed)
-    const markerOnly = /^(?:\d+|[A-Za-z]|\(\s*[A-Za-z\d]\s*\))$/.test(trimmed) || /^\d+\s*:$/.test(trimmed)
+    const bulletStart = /^[-+*\u2022\u00b7\u25aa\u25cf\u25cb\u25d8\u2713\u2714\u00bb\u2013\u2014]/.test(trimmed)
+    const numberedStart = /^(?:[A-Za-z0-9]{1,3}\s*[:.)]|\(\s*[A-Za-z0-9]{1,3}\s*\))\s*/.test(trimmed)
+    const markerOnly = /^(?:\d+|[A-Za-z0-9]{1,3}|\(\s*[A-Za-z0-9]{1,3}\s*\))$/.test(trimmed) || /^\d+\s*:$/.test(trimmed)
     const numberMarker = markerOnly
     const pendingBody = listItemPending
     const inListBefore = inList

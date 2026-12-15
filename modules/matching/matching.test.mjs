@@ -163,6 +163,60 @@ test('project experience cannot be promoted to professional', async () => {
   assert.deepEqual(supported['evidence-ids'], ['p2'])
 })
 
+test('unrelated professional evidence cannot satisfy a mandatory professional requirement', async () => {
+  const unrelatedProfile = structuredClone(profile)
+  unrelatedProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional pastry baking at a restaurant.'})
+  unrelatedProfile.resumes.backend.push('p2')
+  const unrelated = await match(unrelatedProfile, jobs[1], async () => ({
+    decision:'draft',
+    reason:'Cites unrelated professional work.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(unrelated.decision, 'hold')
+  assert.equal(unrelated.reason, 'uncertain-mandatory-requirement')
+  assert.equal(unrelated['resume-id'], null)
+  assert.deepEqual(unrelated['evidence-ids'], [])
+
+  const mixedProfile = structuredClone(profile)
+  mixedProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Professional bookkeeping for a local bakery.'}
+  )
+  mixedProfile.resumes.backend.push('p2', 'p3')
+  const mixedUnrelated = await match(mixedProfile, jobs[1], async () => ({
+    decision:'draft',
+    reason:'Cites only unrelated professional evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(mixedUnrelated.decision, 'hold')
+  assert.equal(mixedUnrelated.reason, 'uncertain-mandatory-requirement')
+
+  const mixedRelevant = await match(mixedProfile, jobs[1], async () => ({
+    decision:'draft',
+    reason:'Cites relevant professional Rust evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(mixedRelevant.decision, 'draft')
+  assert.equal(mixedRelevant['resume-id'], 'backend')
+  assert.deepEqual(mixedRelevant['evidence-ids'], ['p2', 'p3'])
+
+  const matchedSkillProfile = structuredClone(profile)
+  matchedSkillProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional Rust services.'})
+  matchedSkillProfile.resumes.backend.push('p2')
+  const genericRequirement = {...jobs[1], id:'demo:5', description:'Requires five years of professional experience.'}
+  const viaMatchedSkill = await match(matchedSkillProfile, genericRequirement, async () => ({
+    decision:'draft',
+    reason:'Matched Systems Engineer skill keywords include Rust.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(viaMatchedSkill.decision, 'draft')
+  assert.equal(viaMatchedSkill['resume-id'], 'backend')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

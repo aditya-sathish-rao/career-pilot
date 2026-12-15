@@ -6,14 +6,14 @@ import type { HistoryClock } from './index.ts'
 import type { Event } from '../../contracts/v1.ts'
 
 const COMMANDS = new Set(['approve', 'reject', 'request-changes', 'confirm-applied', 'reopen'])
-const FLAGS = new Set(['--root', '--job-id', '--fresh-digest', '--reason-file', '--lock-timeout-ms'])
+const FLAGS = new Set(['--root', '--job-id', '--artifacts-root', '--reason-file', '--lock-timeout-ms'])
 const FRESH_COMMANDS = new Set(['approve', 'confirm-applied'])
 
 type ParsedCommand = {
   command: string
   root: string
   jobId: string
-  freshDigest?: string
+  artifactsRoot?: string
   reasonFile?: string
   lockTimeoutMs?: number
 }
@@ -46,9 +46,8 @@ const parseArgs = (argv: string[]): ParsedCommand => {
   const root = flags.get('--root')
   const jobId = flags.get('--job-id')
   if (root === undefined || jobId === undefined) throw new HistoryError('invalid-command')
-  const freshDigest = flags.get('--fresh-digest')
-  if (FRESH_COMMANDS.has(command) && freshDigest === undefined) throw new HistoryError('invalid-command')
-  if (!FRESH_COMMANDS.has(command) && freshDigest !== undefined) throw new HistoryError('invalid-command')
+  const artifactsRoot = flags.get('--artifacts-root')
+  if (FRESH_COMMANDS.has(command) && artifactsRoot === undefined) throw new HistoryError('invalid-command')
   let lockTimeoutMs: number | undefined
   const lockRaw = flags.get('--lock-timeout-ms')
   if (lockRaw !== undefined) {
@@ -60,7 +59,7 @@ const parseArgs = (argv: string[]): ParsedCommand => {
     command,
     root,
     jobId,
-    freshDigest,
+    artifactsRoot,
     reasonFile: flags.get('--reason-file'),
     lockTimeoutMs,
   }
@@ -93,11 +92,10 @@ export async function runOwnerCli(argv: string[], io: OwnerCliIo, deps: OwnerCli
   if (typeof answer !== 'string' || answer.trim() !== 'yes') {
     throw new HistoryError('owner-confirmation-required')
   }
-  const freshDigest = parsed.freshDigest
   const history = create({
     root: parsed.root,
+    artifactsRoot: parsed.artifactsRoot,
     clock: deps.clock,
-    freshDigest: freshDigest === undefined ? undefined : async () => freshDigest,
     lockTimeoutMs: parsed.lockTimeoutMs,
   })
   let event: Event

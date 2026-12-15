@@ -4,7 +4,8 @@
   "type": "module",
   "engines": {"node": ">=24"},
   "scripts": {
-    "demo": "node scripts/local-preview.mjs",
+    "demo": "node modules/runner/demo.mjs",
+    "preview": "node scripts/local-preview.mjs",
     "test": "node --test",
     "brief": "node scripts/brief.mjs"
   }

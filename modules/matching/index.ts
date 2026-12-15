@@ -176,6 +176,71 @@ function requiresProfessional(job:Job): boolean {
   return mandatory.test(text) && professional.test(text)
 }
 
+// Conservative deterministic relevance guard for mandatory professional experience.
+// Generic requirement wording, numbers and role nouns never count as relevance.
+const RELEVANCE_STOPWORDS = new Set([
+  'a','an','and','are','as','at','be','been','being','by','can','could','do','does','for','from',
+  'had','has','have','having','he','her','hers','him','his','how','i','if','in','into','is','it',
+  'its','may','me','might','more','most','must','my','no','nor','not','of','on','or','other','our',
+  'out','over','own','per','same','she','should','so','some','such','than','that','the','their',
+  'theirs','them','then','there','these','they','this','those','through','to','too','under','until',
+  'up','very','was','we','were','what','when','where','which','while','who','whom','why','will',
+  'with','would','you','your','yours',
+  'require','requires','required','requirement','requirements','mandatory','minimum','min','need',
+  'needs','needed','prefer','preferred','preferably','plus','years','year','yrs','yr','experience',
+  'experienced','professional','commercial','industry','paid','full','time','employment','employer',
+  'work','working','worked','role','position','job','candidate','successful','strong','excellent',
+  'good','ability','able','demonstrated','proven','track','record','hands','least','within','etc',
+  'one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen',
+  'fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty','thirty','forty','fifty',
+  'sixty','seventy','eighty','ninety','hundred','thousand','million',
+  'developer','engineer','engineering','manager','management','designer','design','analyst','specialist',
+  'consultant','architect','lead','leader','leadership','senior','junior','staff','principal','associate',
+  'intern','director','head','officer','coordinator','administrator','technician','representative',
+  'assistant','generalist','build','builds','building','built','develop','develops','developing',
+  'developed','development','maintain','maintains','maintaining','maintained','maintenance','create',
+  'creates','creating','created','implement','implements','implementing','implemented','manage',
+  'manages','managing','managed','support','supports','supporting','supported','write','writes',
+  'writing','written','collaborate','collaborates','collaborating','service','services'
+])
+
+function relevanceTerms(text:string): Set<string> {
+  const terms = new Set<string>()
+  for (const token of text.toLowerCase().match(/[a-z0-9][a-z0-9+#]*/g) ?? []) {
+    if (/^[0-9]+$/.test(token)) continue
+    if (RELEVANCE_STOPWORDS.has(token)) continue
+    terms.add(token)
+  }
+  return terms
+}
+
+function requirementTerms(job:Job, skills:Skill[]): Set<string> {
+  const terms = relevanceTerms(`${job.title} ${job.description}`)
+  for (const skill of skills) {
+    const phrases = [skill.name, ...skill.titles, ...skill.keywords]
+    const matched = phrases.some(phrase => hasPhrase(job.title, phrase) || hasPhrase(job.description, phrase))
+    if (!matched) continue
+    for (const phrase of phrases) {
+      for (const term of relevanceTerms(phrase)) terms.add(term)
+    }
+  }
+  return terms
+}
+
+function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
+  const terms = requirementTerms(job, prepared.skills)
+  if (terms.size === 0) return false
+  for (const id of evidenceIds) {
+    const item = prepared.verifiedEvidenceById.get(id)
+    if (!item || item.level !== 'professional') continue
+    const evidenceTerms = relevanceTerms(item.text)
+    for (const term of terms) {
+      if (evidenceTerms.has(term)) return true
+    }
+  }
+  return false
+}
+
 function matchSchema(): Record<string, unknown> {
   return {
     type:'object',
@@ -253,7 +318,7 @@ function decideMatch(profile:Profile, job:Job, prepared:Prepared, output:unknown
   for (const id of evidenceIds) {
     if (!allowed?.has(id)) return held('evidence-not-in-resume')
   }
-  if (requiresProfessional(job) && !evidenceIds.some(id => prepared.verifiedEvidenceById.get(id)?.level === 'professional')) {
+  if (requiresProfessional(job) && !supportsProfessionalRequirement(job, prepared, evidenceIds)) {
     return held('uncertain-mandatory-requirement')
   }
   return {decision:'draft', reason:reason.trim(), 'resume-id':resumeId, 'evidence-ids':[...evidenceIds]}

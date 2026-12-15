@@ -10,6 +10,9 @@ import {
   latest as unconfiguredLatest,
   create,
   HistoryError,
+  writeApplicationVersion,
+  readApplicationVersion,
+  applicationVersionDirectory,
 } from './index.ts'
 
 const indexUrl = new URL('./index.ts', import.meta.url).href
@@ -24,7 +27,7 @@ const canonical = value => {
   return JSON.stringify(value)
 }
 
-const digestFor = (pdfBytes, jobId = 'demo:1') => {
+const makeRecord = (pdfBytes, jobId = 'demo:1', overrides = {}) => {
   const pdfSha = createHash('sha256').update(pdfBytes).digest('hex')
   const body = {
     version: 1,
@@ -45,7 +48,22 @@ const digestFor = (pdfBytes, jobId = 'demo:1') => {
     evidence: [{ id: 'p1', level: 'project', text: 'Built a personal HTTP server using Rust and Tokio.' }],
     'policy-version': 'v1',
   }
-  return createHash('sha256').update(canonical(body), 'utf8').digest('hex')
+  return { ...body, ...overrides }
+}
+
+const digestFor = (pdfBytes, jobId = 'demo:1', overrides = {}) => {
+  const record = makeRecord(pdfBytes, jobId, overrides)
+  return createHash('sha256').update(canonical(record), 'utf8').digest('hex')
+}
+
+const artifactsFor = root => join(root, 'artifacts')
+
+const writeVersion = async (artifactsRoot, pdfBytes, jobId = 'demo:1', overrides = {}) => {
+  const record = makeRecord(pdfBytes, jobId, overrides)
+  const expected = createHash('sha256').update(canonical(record), 'utf8').digest('hex')
+  const version = await writeApplicationVersion(artifactsRoot, record, pdfBytes)
+  assert.equal(version.digest, expected)
+  return version
 }
 
 const stamp = second => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString()
@@ -91,6 +109,13 @@ const flowToReviewed = async (history, jobId, digest, firstSecond = 1) => {
   await history.append(event({ 'job-id': jobId, to: 'reviewed', from: 'drafted', digest, at: stamp(firstSecond + 3), reason: 'reviewed' }))
 }
 
+const flowToPendingOwner = async (history, jobId, digest, firstSecond = 1) => {
+  await history.append(event({ 'job-id': jobId, to: 'found', from: null, digest: null, at: stamp(firstSecond), reason: 'found' }))
+  await history.append(event({ 'job-id': jobId, to: 'selected', from: 'found', digest: null, at: stamp(firstSecond + 1), reason: 'selected' }))
+  await history.append(event({ 'job-id': jobId, to: 'drafted', from: 'selected', digest, at: stamp(firstSecond + 2), reason: 'drafted' }))
+  await history.append(event({ 'job-id': jobId, to: 'pending-owner', from: 'drafted', digest, at: stamp(firstSecond + 3), reason: 'manual review queue' }))
+}
+
 const spawnNode = script => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, ['--input-type=module', '--eval', script], { stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
@@ -112,10 +137,11 @@ test('owner approval lifecycle persists history and pending notice across restar
     const pdfBytes = Buffer.from('%PDF-1.4 synthetic approval version one')
     const digest = digestFor(pdfBytes)
     let now = '2026-02-01T00:00:00.000Z'
+    await writeVersion(artifactsFor(root), pdfBytes)
     const history = create({
       root,
+      artifactsRoot: artifactsFor(root),
       clock: () => now,
-      freshDigest: async () => digest,
     })
     assert.equal(await history.latest('demo:1'), null)
     assert.deepEqual(await history.pendingNotices('demo:1'), [])
@@ -151,8 +177,8 @@ test('owner approval lifecycle persists history and pending notice across restar
 
     const restarted = create({
       root,
+      artifactsRoot: artifactsFor(root),
       clock: () => now,
-      freshDigest: async () => digest,
     })
     assert.deepEqual(await restarted.latest('demo:1'), reviewed)
     assert.deepEqual(await restarted.pendingNotices('demo:1'), [{ digest, 'queued-at': stamp(4) }])
@@ -173,8 +199,8 @@ test('owner approval lifecycle persists history and pending notice across restar
 
     const restartedAfterApprove = create({
       root,
+      artifactsRoot: artifactsFor(root),
       clock: () => now,
-      freshDigest: async () => digest,
     })
     assert.deepEqual(await restartedAfterApprove.latest('demo:1'), approved)
 
@@ -224,7 +250,7 @@ test('exact replay is ignored and stale from-state is rejected', async () => {
 test('forbidden transitions, actor forgery, forged owner source and malformed events fail closed', async () => {
   await withRoot(async root => {
     const digest = digestFor(Buffer.from('synthetic pdf'))
-    const history = create({ root, freshDigest: async () => digest })
+    const history = create({ root, artifactsRoot: artifactsFor(root) })
 
     await rejectsCode(history.append(event({ actor: 'model' })), 'invalid-actor')
     await rejectsCode(history.append(event({ actor: 'owner' })), 'owner-action-forbidden')
@@ -293,106 +319,244 @@ test('forbidden transitions, actor forgery, forged owner source and malformed ev
 
 test('fresh digest comparison invalidates approval after a PDF edit and applied stays terminal', async () => {
   await withRoot(async root => {
-    const scratch = await mkdtemp(join(tmpdir(), 'career-pilot-pdf-'))
-    try {
-      const pdfPath = join(scratch, 'kit.pdf')
-      const v1 = Buffer.from('%PDF-1.4 synthetic resume version one')
-      const v2 = Buffer.from('%PDF-1.4 synthetic resume version two edited')
-      const v3 = Buffer.from('%PDF-1.4 synthetic resume version three edited')
-      await writeFile(pdfPath, v1)
-      const currentDigest = async () => digestFor(await readFile(pdfPath))
-      const d1 = digestFor(v1)
-      const d2 = digestFor(v2)
-      const d3 = digestFor(v3)
-      assert.notEqual(d1, d2)
-      assert.notEqual(d2, d3)
+    const artifactsRoot = artifactsFor(root)
+    const v1 = Buffer.from('%PDF-1.4 synthetic resume version one')
+    const v2 = Buffer.from('%PDF-1.4 synthetic resume version two edited')
+    const v3 = Buffer.from('%PDF-1.4 synthetic resume version three edited')
+    const d1 = await writeVersion(artifactsRoot, v1, 'demo:1').then(version => version.digest)
+    const d2 = await writeVersion(artifactsRoot, v2, 'demo:1').then(version => version.digest)
+    const d3 = digestFor(v3)
+    assert.equal(d1, digestFor(v1))
+    assert.equal(d2, digestFor(v2))
+    assert.notEqual(d1, d2)
+    assert.notEqual(d2, d3)
 
-      const history = create({ root, clock: () => stamp(50), freshDigest: currentDigest })
-      await flowToReviewed(history, 'demo:1', d1)
-      assert.equal((await history.latest('demo:1')).to, 'reviewed')
+    const history = create({ root, artifactsRoot, clock: () => stamp(50) })
+    await flowToReviewed(history, 'demo:1', d1)
+    assert.equal((await history.latest('demo:1')).to, 'reviewed')
 
-      await writeFile(pdfPath, v2)
-      assert.equal(await currentDigest(), d2)
-      await rejectsCode(history.owner.approve('demo:1'), 'stale-digest')
-      assert.equal((await history.latest('demo:1')).to, 'reviewed')
-      assert.equal((await readRaw(root)).events.length, 4)
-      assert.deepEqual(await history.pendingNotices('demo:1'), [{ digest: d1, 'queued-at': stamp(4) }])
-      await rejectsCode(history.owner.confirmApplied('demo:1'), 'illegal-transition')
+    await writeFile(join(applicationVersionDirectory(artifactsRoot, 'demo:1', d1), 'kit.pdf'), v2)
+    await rejectsCode(history.owner.approve('demo:1'), 'stale-digest')
+    assert.equal((await history.latest('demo:1')).to, 'reviewed')
+    assert.equal((await readRaw(root)).events.length, 4)
+    assert.deepEqual(await history.pendingNotices('demo:1'), [{ digest: d1, 'queued-at': stamp(4) }])
+    await rejectsCode(history.owner.confirmApplied('demo:1'), 'illegal-transition')
 
-      await history.append(event({
-        'job-id': 'demo:1', digest: d2, from: 'reviewed', to: 'selected', at: stamp(10), reason: 'artifact changed; review invalidated',
-      }))
-      assert.equal((await history.latest('demo:1')).to, 'selected')
-      assert.deepEqual(await history.pendingNotices('demo:1'), [])
-      await history.append(event({
-        'job-id': 'demo:1', digest: d2, from: 'selected', to: 'drafted', at: stamp(11), reason: 'redrafted',
-      }))
-      await rejectsCode(history.append(event({
-        'job-id': 'demo:1', digest: d1, from: 'drafted', to: 'reviewed', at: stamp(12), reason: 'old review of edited pdf',
-      })), 'stale-digest')
-      await history.append(event({
-        'job-id': 'demo:1', digest: d2, from: 'drafted', to: 'reviewed', at: stamp(12), reason: 'reviewed new version',
-      }))
-      const approved = await history.owner.approve('demo:1', { reason: 'approved exact version two' })
-      assert.equal(approved.digest, d2)
-      assert.equal(approved.to, 'approved')
+    await history.append(event({
+      'job-id': 'demo:1', digest: d2, from: 'reviewed', to: 'selected', at: stamp(10), reason: 'artifact changed; review invalidated',
+    }))
+    assert.equal((await history.latest('demo:1')).to, 'selected')
+    assert.deepEqual(await history.pendingNotices('demo:1'), [])
+    await history.append(event({
+      'job-id': 'demo:1', digest: d2, from: 'selected', to: 'drafted', at: stamp(11), reason: 'redrafted',
+    }))
+    await rejectsCode(history.append(event({
+      'job-id': 'demo:1', digest: d1, from: 'drafted', to: 'reviewed', at: stamp(12), reason: 'old review of edited pdf',
+    })), 'stale-digest')
+    await history.append(event({
+      'job-id': 'demo:1', digest: d2, from: 'drafted', to: 'reviewed', at: stamp(12), reason: 'reviewed new version',
+    }))
+    const approved = await history.owner.approve('demo:1', { reason: 'approved exact version two' })
+    assert.equal(approved.digest, d2)
+    assert.equal(approved.to, 'approved')
 
-      await writeFile(pdfPath, v3)
-      assert.equal(await currentDigest(), d3)
-      await rejectsCode(history.owner.confirmApplied('demo:1'), 'stale-digest')
-      assert.equal((await history.latest('demo:1')).to, 'approved')
+    const versionTwoDir = applicationVersionDirectory(artifactsRoot, 'demo:1', d2)
+    await writeFile(join(versionTwoDir, 'kit.pdf'), v3)
+    await rejectsCode(history.owner.confirmApplied('demo:1'), 'stale-digest')
+    assert.equal((await history.latest('demo:1')).to, 'approved')
 
-      await writeFile(pdfPath, v2)
-      const applied = await history.owner.confirmApplied('demo:1', { reason: 'owner confirmed version two submission' })
-      assert.equal(applied.to, 'applied')
-      assert.equal(applied.digest, d2)
-      assert.equal((await readRaw(root)).events.length, 9)
+    await writeFile(join(versionTwoDir, 'kit.pdf'), v2)
+    const applied = await history.owner.confirmApplied('demo:1', { reason: 'owner confirmed version two submission' })
+    assert.equal(applied.to, 'applied')
+    assert.equal(applied.digest, d2)
+    assert.equal((await readRaw(root)).events.length, 9)
 
-      await rejectsCode(history.owner.confirmApplied('demo:1'), 'illegal-transition')
-      await rejectsCode(history.owner.approve('demo:1'), 'illegal-transition')
-      await rejectsCode(history.append(event({
-        'job-id': 'demo:1', digest: d2, from: 'applied', to: 'held', at: stamp(80), reason: 'auto reapply',
-      })), 'illegal-transition')
-      assert.equal((await history.latest('demo:1')).to, 'applied')
-      assert.equal((await readRaw(root)).events.length, 9)
+    await rejectsCode(history.owner.confirmApplied('demo:1'), 'illegal-transition')
+    await rejectsCode(history.owner.approve('demo:1'), 'illegal-transition')
+    await rejectsCode(history.append(event({
+      'job-id': 'demo:1', digest: d2, from: 'applied', to: 'held', at: stamp(80), reason: 'auto reapply',
+    })), 'illegal-transition')
+    assert.equal((await history.latest('demo:1')).to, 'applied')
+    assert.equal((await readRaw(root)).events.length, 9)
 
-      const second = 'demo:2'
-      await flowToReviewed(history, second, d2, 20)
-      await history.owner.approve(second)
-      await rejectsCode(history.append(event({
-        'job-id': second, digest: d2, from: 'approved', to: 'held', at: stamp(40), reason: 'same version',
-      })), 'unchanged-version')
-      const held = event({
-        'job-id': second, digest: d1, from: 'approved', to: 'held', at: stamp(41), reason: 'approved version changed',
-      })
-      await history.append(held)
-      assert.deepEqual(await history.latest(second), held)
-      await rejectsCode(history.owner.confirmApplied(second), 'illegal-transition')
-    } finally {
-      await rm(scratch, { recursive: true, force: true })
-    }
+    const second = 'demo:2'
+    const secondDigest = (await writeVersion(artifactsRoot, v2, second)).digest
+    await flowToReviewed(history, second, secondDigest, 20)
+    await history.owner.approve(second)
+    await rejectsCode(history.append(event({
+      'job-id': second, digest: secondDigest, from: 'approved', to: 'held', at: stamp(40), reason: 'same version',
+    })), 'unchanged-version')
+    const held = event({
+      'job-id': second, digest: d1, from: 'approved', to: 'held', at: stamp(41), reason: 'approved version changed',
+    })
+    await history.append(held)
+    assert.deepEqual(await history.latest(second), held)
+    await rejectsCode(history.owner.confirmApplied(second), 'illegal-transition')
   })
 })
 
-test('owner actions fail closed without a fresh digest source and wrong states are rejected', async () => {
+test('owner approval recomputes the current on-disk artifact and ignores injected digest helpers', async () => {
   await withRoot(async root => {
-    const digest = digestFor(Buffer.from('synthetic pdf'))
+    const artifactsRoot = artifactsFor(root)
+    const pdfBytes = Buffer.from('%PDF-1.4 synthetic artifact digest recomputation')
+    const version = await writeVersion(artifactsRoot, pdfBytes, 'demo:1')
+    const digest = version.digest
+    const history = create({
+      root,
+      artifactsRoot,
+      clock: () => stamp(50),
+      freshDigest: async () => digest,
+    })
+    await flowToReviewed(history, 'demo:1', digest)
+
+    const recordPath = join(version.directory, 'application.json')
+    const original = await readFile(recordPath, 'utf8')
+    const edited = JSON.parse(original)
+    edited.job.description = 'Changed listing text on disk.'
+    await writeFile(recordPath, JSON.stringify(edited, null, 2) + '\n')
+    await rejectsCode(history.owner.approve('demo:1'), 'stale-digest')
+    assert.equal((await history.latest('demo:1')).to, 'reviewed')
+    assert.equal((await readRaw(root)).events.length, 4)
+
+    await writeFile(recordPath, original)
+    const approved = await history.owner.approve('demo:1', { reason: 'current artifact matches' })
+    assert.equal(approved.to, 'approved')
+    assert.equal(approved.digest, digest)
+
+    await rm(join(version.directory, 'kit.pdf'))
+    await rejectsCode(history.owner.confirmApplied('demo:1'), 'fresh-digest-unavailable')
+    assert.equal((await history.latest('demo:1')).to, 'approved')
+
+    await writeFile(join(version.directory, 'kit.pdf'), pdfBytes)
+    await writeFile(recordPath, '{broken artifact json')
+    await rejectsCode(history.owner.confirmApplied('demo:1'), 'fresh-digest-unavailable')
+    assert.equal((await history.latest('demo:1')).to, 'approved')
+
+    const missing = create({ root, artifactsRoot, clock: () => stamp(60) })
+    await writeFile(recordPath, original)
+    const applied = await missing.owner.confirmApplied('demo:1', { reason: 'restored exact artifact' })
+    assert.equal(applied.to, 'applied')
+    assert.equal(applied.digest, digest)
+    assert.equal(applied.at, stamp(60))
+    assert.deepEqual(await readApplicationVersion(artifactsRoot, 'demo:1', digest).then(result => result.digest), digest)
+  })
+})
+
+test('pending-owner drafts queue notices and accept manual owner decisions without a judge verdict', async () => {
+  await withRoot(async root => {
+    const artifactsRoot = artifactsFor(root)
+    const pdf = Buffer.from('%PDF-1.4 synthetic manual pending-owner artifact')
+    const digest = (await writeVersion(artifactsRoot, pdf, 'demo:manual')).digest
+    let now = stamp(70)
+    const history = create({ root, artifactsRoot, clock: () => now })
+    await flowToPendingOwner(history, 'demo:manual', digest, 1)
+    const pending = event({
+      'job-id': 'demo:manual',
+      digest,
+      from: 'drafted',
+      to: 'pending-owner',
+      at: stamp(4),
+      reason: 'manual review queue',
+    })
+    assert.deepEqual(await history.latest('demo:manual'), pending)
+    assert.deepEqual(await history.pendingNotices('demo:manual'), [{ digest, 'queued-at': stamp(4) }])
+    assert.deepEqual((await readRaw(root, 'demo:manual'))['pending-notices'], [{ digest, 'queued-at': stamp(4) }])
+
+    const restarted = create({ root, artifactsRoot, clock: () => now })
+    assert.deepEqual(await restarted.latest('demo:manual'), pending)
+    assert.deepEqual(await restarted.pendingNotices('demo:manual'), [{ digest, 'queued-at': stamp(4) }])
+
+    const approved = await restarted.owner.approve('demo:manual', { reason: 'owner reviewed manually' })
+    assert.equal(approved.from, 'pending-owner')
+    assert.equal(approved.to, 'approved')
+    assert.equal(approved.digest, digest)
+    assert.deepEqual(await restarted.pendingNotices('demo:manual'), [])
+
+    const rejectDigest = (await writeVersion(artifactsRoot, Buffer.from('%PDF-1.4 reject pending-owner'), 'demo:reject')).digest
+    await flowToPendingOwner(history, 'demo:reject', rejectDigest, 10)
+    const rejected = await history.owner.reject('demo:reject', { reason: 'private manual rejection' })
+    assert.equal(rejected.from, 'pending-owner')
+    assert.equal(rejected.to, 'rejected')
+    assert.deepEqual(await history.pendingNotices('demo:reject'), [])
+
+    const changesDigest = (await writeVersion(artifactsRoot, Buffer.from('%PDF-1.4 changes pending-owner'), 'demo:changes')).digest
+    await flowToPendingOwner(history, 'demo:changes', changesDigest, 20)
+    const changes = await history.owner.requestChanges('demo:changes', { reason: 'manual revision request' })
+    assert.equal(changes.from, 'pending-owner')
+    assert.equal(changes.to, 'selected')
+    assert.equal(changes.digest, changesDigest)
+    assert.deepEqual(await history.pendingNotices('demo:changes'), [])
+
+    const invalidateDigest = (await writeVersion(artifactsRoot, Buffer.from('%PDF-1.4 invalidated pending-owner'), 'demo:invalidate')).digest
+    await flowToPendingOwner(history, 'demo:invalidate', invalidateDigest, 30)
+    await rejectsCode(history.append(event({
+      'job-id': 'demo:invalidate', digest: invalidateDigest, from: 'pending-owner', to: 'held', at: stamp(40), reason: 'same version',
+    })), 'unchanged-version')
+    await rejectsCode(history.append(event({
+      'job-id': 'demo:invalidate', digest: null, from: 'pending-owner', to: 'held', at: stamp(40), reason: 'missing digest',
+    })), 'invalid-digest')
+    await history.append(event({
+      'job-id': 'demo:invalidate', digest: digestFor(Buffer.from('changed pending-owner artifact')), from: 'pending-owner', to: 'held', at: stamp(41), reason: 'artifact changed',
+    }))
+    assert.equal((await history.latest('demo:invalidate')).to, 'held')
+    assert.deepEqual(await history.pendingNotices('demo:invalidate'), [])
+
+    const guardJob = 'demo:guard'
+    await history.append(event({ 'job-id': guardJob, to: 'found', from: null, digest: null, at: stamp(1), reason: 'found' }))
+    await history.append(event({ 'job-id': guardJob, to: 'selected', from: 'found', digest: null, at: stamp(2), reason: 'selected' }))
+    await rejectsCode(history.append(event({
+      'job-id': guardJob, digest: null, from: 'selected', to: 'drafted', at: stamp(3), reason: 'no digest',
+    })), 'invalid-digest')
+    await history.append(event({
+      'job-id': guardJob, digest, from: 'selected', to: 'drafted', at: stamp(3), reason: 'drafted',
+    }))
+    await rejectsCode(history.append(event({
+      'job-id': guardJob, digest: rejectDigest, from: 'drafted', to: 'pending-owner', at: stamp(4), reason: 'wrong digest',
+    })), 'stale-digest')
+    await rejectsCode(history.append(event({
+      'job-id': guardJob, digest: null, from: 'drafted', to: 'pending-owner', at: stamp(4), reason: 'missing digest',
+    })), 'invalid-digest')
+    await rejectsCode(history.append(event({
+      'job-id': guardJob, digest, from: 'drafted', to: 'approved', at: stamp(4), reason: 'runner cannot approve',
+    })), 'illegal-transition')
+    const pendingGuard = event({
+      'job-id': guardJob, digest, from: 'drafted', to: 'pending-owner', at: stamp(4), reason: 'manual queue',
+    })
+    await history.append(pendingGuard)
+    await history.append({ ...pendingGuard })
+    assert.equal((await readRaw(root, guardJob)).events.length, 4)
+    assert.deepEqual(await history.pendingNotices(guardJob), [{ digest, 'queued-at': stamp(4) }])
+
+    const guardRecord = await readRaw(root, guardJob)
+    const corruptGuard = structuredClone(guardRecord)
+    corruptGuard['pending-notices'] = []
+    await writeFile(rawPath(root, guardJob), JSON.stringify(corruptGuard))
+    await rejectsCode(create({ root }).latest(guardJob), 'history-corrupt')
+    await writeFile(rawPath(root, guardJob), JSON.stringify(guardRecord))
+    assert.equal((await create({ root }).latest(guardJob)).to, 'pending-owner')
+  })
+})
+
+test('owner actions fail closed without artifacts and wrong states are rejected', async () => {
+  await withRoot(async root => {
+    const artifactsRoot = artifactsFor(root)
+    const pdf = Buffer.from('%PDF-1.4 synthetic pdf')
+    const digest = (await writeVersion(artifactsRoot, pdf, 'demo:1')).digest
     const history = create({ root, clock: () => stamp(99) })
     await flowToReviewed(history, 'demo:1', digest)
     await rejectsCode(history.owner.approve('demo:1'), 'fresh-digest-unavailable')
     assert.equal((await history.latest('demo:1')).to, 'reviewed')
     assert.equal((await readRaw(root)).events.length, 4)
 
-    const throwing = create({ root, freshDigest: async () => { throw new Error('private provider detail') } })
-    await rejectsCode(throwing.owner.approve('demo:1'), 'fresh-digest-unavailable')
-    const malformed = create({ root, freshDigest: async () => 'not-a-digest' })
-    await rejectsCode(malformed.owner.approve('demo:1'), 'invalid-digest')
-    const exact = create({ root, freshDigest: async () => digest })
+    const noArtifact = create({ root, artifactsRoot: join(root, 'empty-artifacts'), clock: () => stamp(99) })
+    await rejectsCode(noArtifact.owner.approve('demo:1'), 'fresh-digest-unavailable')
+    const exact = create({ root, artifactsRoot, clock: () => stamp(99) })
     const rejected = await exact.owner.reject('demo:1', { reason: 'synthetic private comment' })
     assert.equal(rejected.to, 'rejected')
     assert.equal((await history.pendingNotices('demo:1')).length, 0)
 
     await flowToReviewed(history, 'demo:2', digest, 10)
+    await rejectsCode(history.owner.approve('demo:2'), 'fresh-digest-unavailable')
     const changes = await history.owner.requestChanges('demo:2', { reason: 'owner wants a rewrite' })
     assert.deepEqual(changes, {
       'job-id': 'demo:2',
@@ -414,7 +578,7 @@ test('owner actions fail closed without a fresh digest source and wrong states a
 test('corrupt history fails closed without being overwritten', async () => {
   await withRoot(async root => {
     const digest = digestFor(Buffer.from('synthetic pdf'))
-    const history = create({ root, freshDigest: async () => digest })
+    const history = create({ root, artifactsRoot: artifactsFor(root) })
     await flowToReviewed(history, 'demo:1', digest)
     const base = await readRaw(root)
     const original = JSON.stringify(base)
@@ -447,7 +611,7 @@ test('corrupt history fails closed without being overwritten', async () => {
       const copy = JSON.parse(original)
       mutate(copy)
       await writeFile(rawPath(root), JSON.stringify(copy))
-      const reader = create({ root, freshDigest: async () => digest })
+      const reader = create({ root, artifactsRoot: artifactsFor(root) })
       await rejectsCode(reader.latest('demo:1'), 'history-corrupt')
       await rejectsCode(reader.append(event({
         'job-id': 'demo:1', digest, from: 'reviewed', to: 'selected', at: stamp(20), reason: 'must not overwrite corrupt history',

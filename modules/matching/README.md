@@ -13,8 +13,14 @@ Exports `match(profile, job, local)` from `index.ts` and `createLocal(options)`.
 
 It returns `hold` for malformed output, invented or ineligible resume and evidence IDs, evidence
 outside the chosen resume, or a mandatory professional-experience requirement that cited evidence
-does not support at the `professional` level. Operational model errors other than invalid output
-propagate with a short `code`.
+does not support. Project and learning evidence never satisfy a mandatory professional
+requirement. Professional evidence must also be relevant: a deterministic conservative check
+compares meaningful requirement and role terms from the job title and description, plus terms
+from enabled skills matched to the job, against the cited professional evidence text. Generic
+requirement wording, numbers, common verbs and generic role nouns do not count as relevance.
+Uncertain relevance holds with `uncertain-mandatory-requirement`; relevant professional evidence
+still allows `draft`. Operational model errors other than invalid output propagate with a short
+`code`.
 
 ## Local model
 
@@ -37,3 +43,7 @@ Error codes: `local-model-missing`, `local-fetch-missing`, `local-endpoint-rejec
 `local-options-invalid`, `local-task-rejected`, `local-unavailable`, `local-timeout`,
 `local-invalid-response`, `local-invalid-input`. No cloud fallback and no credentials are used.
 Development tests inject fake fetch transports only.
+
+Matching tests include the regression where an unrelated professional job or pastry-baking fact
+must hold for a mandatory professional Rust requirement, while relevant professional Rust
+evidence drafts and matched skill keywords can support relevance for a generic requirement.

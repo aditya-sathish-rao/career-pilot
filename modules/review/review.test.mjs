@@ -229,6 +229,68 @@ test('changed numeric fact and altered employment level are blocked locally', as
   assert.ok(promotedReview.unsupported.length > 0)
 })
 
+test('word numbers, plural number words and multipliers absent from cited evidence are blocked locally', async () => {
+  const remote = spyRemote(passVerdict())
+  for (const text of [
+    'Built a personal HTTP server for five years using Rust and Tokio.',
+    'Saved millions of dollars building a personal HTTP server using Rust and Tokio.',
+    'Tripled deployment speed for a personal Rust HTTP server.'
+  ]) {
+    const kit = makeKit({
+      resume: [{ text, 'evidence-ids': ['p1'] }],
+      letter: [{ text, 'evidence-ids': ['p1'] }],
+      answers: []
+    })
+    const review = await judge(baseJob, kit, evidence, digest, remote)
+    assert.equal(review.verdict, 'hold')
+    assert.equal(review.digest, digest)
+    assert.match(review.issues.join('\n'), /numeric|unsupported/i)
+    assert.ok(review.unsupported.length > 0)
+  }
+  assert.equal(remote.calls.length, 0)
+})
+
+test('seniority and employment level wording beyond project evidence is blocked locally', async () => {
+  const remote = spyRemote(passVerdict())
+  for (const text of [
+    'Senior Engineer building a personal HTTP server using Rust and Tokio.',
+    'Staff Engineer building a personal HTTP server using Rust and Tokio.',
+    'Principal Engineer building a personal HTTP server using Rust and Tokio.',
+    'Lead Engineer building a personal HTTP server using Rust and Tokio.',
+    'Professional Engineer building a personal HTTP server using Rust and Tokio.'
+  ]) {
+    const kit = makeKit({
+      resume: [{ text, 'evidence-ids': ['p1'] }],
+      letter: [{ text, 'evidence-ids': ['p1'] }],
+      answers: []
+    })
+    const review = await judge(baseJob, kit, evidence, digest, remote)
+    assert.equal(review.verdict, 'hold')
+    assert.equal(review.digest, digest)
+    assert.match(review.issues.join('\n'), /employment level|professional/i)
+    assert.ok(review.unsupported.length > 0)
+  }
+  assert.equal(remote.calls.length, 0)
+})
+
+test('normalized word numbers, plurals and multipliers match cited evidence', async () => {
+  const richEvidence = [
+    { id: 'p1', level: 'project', text: 'Improved deployment speed by 3x and supported millions of requests for 25 services.' }
+  ]
+  const remote = spyRemote(passVerdict())
+  const kit = makeKit({
+    resume: [{
+      text: 'Tripled deployment speed and supported millions of requests for twenty-five services.',
+      'evidence-ids': ['p1']
+    }],
+    letter: [],
+    answers: []
+  })
+  const review = await judge(baseJob, kit, richEvidence, digest, remote)
+  assert.deepEqual(review, { verdict: 'pass', issues: [], unsupported: [], digest })
+  assert.equal(remote.calls.length, 1)
+})
+
 test('changed fact reported by the reviewer forces hold through unsupported or revise/hold', async () => {
   const changedKit = makeKit({
     resume: [{text:'Built a personal HTTP server using Rust and Go.', 'evidence-ids':['p1']}]

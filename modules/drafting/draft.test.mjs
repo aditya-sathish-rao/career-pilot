@@ -176,6 +176,64 @@ test('rejects unsupported numbers while accepting numbers present in cited evide
   }), []), 'unsupported-number')
 })
 
+test('rejects plural number words, multipliers and hyphenated numbers absent from cited evidence', async t => {
+  const root = await tempRoot(t)
+  const drafting = create({
+    artifactsRoot: root,
+    renderer: () => Buffer.from('%PDF-1.7\nguard numbers\n')
+  })
+
+  for (const text of [
+    'Saved millions of dollars building a Rust server.',
+    'Tripled deployment speed for a Rust server.',
+    'Saved thousands of dollars building a Rust server.',
+    'Built twenty-five Rust services.'
+  ]) {
+    await rejectsWith(t, drafting.draft(profile, job, match, async () => output({
+      resume: [{ text, 'evidence-ids': ['e1'] }]
+    }), []), 'unsupported-number')
+  }
+
+  const supportedProfile = {
+    ...profile,
+    evidence: [
+      ...profile.evidence,
+      { id: 'e4', level: 'project', text: 'Improved deployment speed by 3x and supported millions of requests for 25 services.' }
+    ],
+    resumes: { ...profile.resumes, backend: ['e4'] }
+  }
+  const supported = await drafting.draft(
+    supportedProfile,
+    job,
+    { decision: 'draft', reason: 'Relevant.', 'resume-id': 'backend', 'evidence-ids': ['e4'] },
+    async () => ({
+      resume: [{ text: 'Tripled deployment speed and supported millions of requests for twenty-five services.', 'evidence-ids': ['e4'] }],
+      letter: [],
+      answers: []
+    }),
+    []
+  )
+  assert.equal(supported.resume[0].text, 'Tripled deployment speed and supported millions of requests for twenty-five services.')
+})
+
+test('rejects seniority and employment level markers beyond cited evidence', async t => {
+  const root = await tempRoot(t)
+  const drafting = create({
+    artifactsRoot: root,
+    renderer: () => Buffer.from('%PDF-1.7\nguard levels\n')
+  })
+  for (const text of [
+    'Senior Rust developer.',
+    'Staff Rust developer.',
+    'Principal Rust developer.',
+    'Lead Rust developer.'
+  ]) {
+    await rejectsWith(t, drafting.draft(profile, job, match, async () => output({
+      resume: [{ text, 'evidence-ids': ['e1'] }]
+    }), []), 'altered-employment-level')
+  }
+})
+
 test('rejects unknown evidence and altered employment levels', async t => {
   const root = await tempRoot(t)
   const drafting = create({

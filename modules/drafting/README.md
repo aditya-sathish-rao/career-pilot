@@ -46,11 +46,42 @@ return:
 ```
 
 Only evidence IDs selected by the match and present in the resume order may be
-cited. Claims are rejected with `unknown-evidence`, `unsupported-number`
-(digits or number words absent from cited evidence) or
-`altered-employment-level` (claiming project or professional level beyond the
-cited evidence). Resume claims are normalized to one formal line; letter and
-answer text keep paragraphs. Control characters and empty text are rejected.
+cited. Claims are rejected with `unknown-evidence`, `unsupported-number` or
+`altered-employment-level`. Resume claims are normalized to one formal line;
+letter and answer text keep paragraphs. Control characters and empty text are
+rejected.
+
+## Deterministic claim guards
+
+Drafting and review use the same deterministic claim guard, kept identical in
+`modules/drafting/index.ts` and `modules/review/index.ts` with matching test
+vectors in both suites.
+
+- Numeric claims: numbers are normalized before comparison, including
+  integers, decimals, comma separators, ordinals, `%`/`+` suffixes, word
+  numbers and hyphenated compounds (`twenty-five`), plural number words
+  (`hundreds`, `thousands`, `millions`, `billions`, `trillions`, `dozens`,
+  `tens`, `scores`) and common multipliers (`doubled`/`double`,
+  `tripled`/`triple`, `twice`, `thrice`, `threefold`, `3x`, `3 times`). Every
+  normalized numeric token in a claim must also appear in the cited evidence,
+  otherwise drafting throws `unsupported-number`.
+- Level and employment claims: text is ranked as `learning` < `project` <
+  `professional`. Professional markers include `professional`, `paid`,
+  `salaried`, `employed`/`employment`/`employer`, `full-time`, `commercial`,
+  `production`, `senior`, `staff`, `principal`, `lead`, `work experience`,
+  `years of experience`, `worked at/as/for` and role phrases such as
+  `engineer at`. Project markers include `project`, `portfolio`, `built`,
+  `build`, `developed`, `designed`, `implemented`, `created` and `deployed`.
+  A claim ranked above the highest cited evidence level throws
+  `altered-employment-level`.
+
+These guards are conservative lexical checks, not semantic verification. They
+compare normalized tokens; they do not understand units, magnitude, negation,
+comparisons or whether two numbers refer to the same metric. Free-form
+seniority language outside the listed markers (for example "seasoned",
+"veteran", "owned the roadmap" or "architect") remains the remote reviewer's
+job; the deterministic floor only guarantees the listed numeric forms and
+markers are caught consistently in drafting and review.
 
 ## Persistence and invalidation
 

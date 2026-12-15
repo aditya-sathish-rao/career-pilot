@@ -76,10 +76,30 @@ Before any remote call, the judge returns `hold` for:
 - an unanswered question unless its text contains the word `optional`;
 - a claim with no evidence reference or an unknown evidence id;
 - a kit whose `job-id` differs from the job id;
-- an invented numeric fact not present in cited evidence (numbers in claims
-  must appear in the cited evidence text);
-- an employment or evidence level promotion, for example `professional` or
-  `worked at` when the cited evidence is only `project` or `learning`.
+- an invented numeric fact not present in cited evidence. Review uses the same
+  deterministic numeric guard as drafting: digit forms (including decimals,
+  comma separators, ordinals and `%`/`+` suffixes), word and hyphenated numbers,
+  plural number words (`hundreds`, `thousands`, `millions`, `billions`,
+  `trillions`, `dozens`, `tens`, `scores`) and common multipliers
+  (`doubled`/`double`, `tripled`/`triple`, `twice`, `thrice`, `threefold`,
+  `3x`, `3 times`) are normalized and must appear in the cited evidence;
+- an employment or evidence level promotion using the same lexical ranking as
+  drafting (`learning` < `project` < `professional`). Professional markers
+  include `professional`, `paid`, `salaried`, `employed`/`employment`/`employer`,
+  `full-time`, `commercial`, `production`, `senior`, `staff`, `principal`,
+  `lead`, `work experience`, `years of experience`, `worked at/as/for` and role
+  phrases such as `engineer at`. Project markers include `project`, `portfolio`,
+  `built`, `build`, `developed`, `designed`, `implemented`, `created` and
+  `deployed`.
+
+The deterministic guards are conservative lexical and token checks, not
+semantic verification. They compare normalized tokens and listed markers, so
+they do not understand units, magnitude, negation, comparisons, or whether two
+numbers refer to the same metric. Free-form seniority wording outside the listed
+markers (for example "seasoned", "veteran", "owned the roadmap" or "architect")
+remains the remote model's job. The deterministic floor is identical in
+drafting and review, and any local issue still forces `hold` even when the
+remote model returns a valid `pass` verdict.
 
 All failures, malformed output and refused or unavailable requests return a
 `hold` review with the caller digest and safe issue strings.

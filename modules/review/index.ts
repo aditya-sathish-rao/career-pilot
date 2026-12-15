@@ -50,7 +50,6 @@ const PHONE_BARE_PATTERN = /(?<![\w])\+?\d{10,15}(?![\w])/g
 const HANDLE_PATTERN = /(?<![\w.])@[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,28}[A-Za-z0-9_])?/g
 const OBFUSCATED_CONTACT_PATTERN = /[\[(]\s*(?:at|dot)\s*[\])]/i
 const OBFUSCATED_EMAIL_PATTERN = /\b[\w.+-]+\s+(?:at|\(at\)|\[at\])\s+[\w-]+\s+(?:dot|\(dot\)|\[dot\])\s+[a-z]{2,}\b/i
-const NUMBER_PATTERN = /(?<![\w.])\d+(?:[.,]\d+)*(?:%|\+)?(?![\w.])/g
 
 const SAFE_ERROR_CODES = new Set([
   'refused',
@@ -173,6 +172,153 @@ function redactText(value: string): { text: string, kinds: RedactionKind[], ambi
   return { text, kinds, ambiguous: hasAmbiguousContact(text) }
 }
 
+// Shared deterministic claim guard. Keep identical to modules/drafting/index.ts; both suites carry the same vectors.
+const LEVEL_RANK = { learning: 0, project: 1, professional: 2 } as const
+
+const WORD_UNITS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19
+}
+const WORD_TENS: Record<string, number> = {
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90
+}
+const WORD_SCALES: Record<string, number> = {
+  hundred: 100, thousand: 1000, million: 1000000, billion: 1000000000, trillion: 1000000000000
+}
+const WORD_PLURALS: Record<string, number> = {
+  hundreds: 100, thousands: 1000, millions: 1000000, billions: 1000000000, trillions: 1000000000000,
+  tens: 10, dozen: 12, dozens: 12, score: 20, scores: 20
+}
+const WORD_NUMBER_NAMES = [
+  ...Object.keys(WORD_UNITS),
+  ...Object.keys(WORD_TENS),
+  ...Object.keys(WORD_SCALES),
+  ...Object.keys(WORD_PLURALS)
+].sort((a, b) => b.length - a.length)
+const WORD_NUMBER_PATTERN = new RegExp(
+  '\\b(?:' + WORD_NUMBER_NAMES.join('|') + ')(?:(?:[\\s-]+(?:and[\\s-]+)?)(?:' + WORD_NUMBER_NAMES.join('|') + '))*\\b',
+  'gi'
+)
+const WORD_TIMES_PATTERN = new RegExp(
+  '\\b(' + WORD_NUMBER_NAMES.join('|') + '(?:(?:[\\s-]+(?:and[\\s-]+)?)(?:' + WORD_NUMBER_NAMES.join('|') + '))*)\\s+times\\b',
+  'gi'
+)
+const DIGIT_SCALE_PATTERN = new RegExp(
+  '(?<![\\w.])(\\d+(?:[.,]\\d+)*)\\s*(' + [...Object.keys(WORD_SCALES), ...Object.keys(WORD_PLURALS)].sort((a, b) => b.length - a.length).join('|') + ')\\b',
+  'gi'
+)
+const MULTIPLIER_WORD_PATTERN = /\b(?:twice|double(?:s|d|ing)?|two[- ]?fold|thrice|triple(?:s|d|ing)?|three[- ]?fold|quadruple(?:s|d|ing)?|four[- ]?fold|quintuple(?:s|d|ing)?|five[- ]?fold|sextuple(?:s|d|ing)?|six[- ]?fold|seven[- ]?fold|eight[- ]?fold|nine[- ]?fold|ten[- ]?fold)\b/gi
+const MULTIPLIER_WORDS: Record<string, number> = {
+  twice: 2, double: 2, doubles: 2, doubled: 2, doubling: 2, twofold: 2,
+  thrice: 3, triple: 3, triples: 3, tripled: 3, tripling: 3, threefold: 3,
+  quadruple: 4, quadruples: 4, quadrupled: 4, quadrupling: 4, fourfold: 4,
+  quintuple: 5, quintuples: 5, quintupled: 5, quintupling: 5, fivefold: 5,
+  sextuple: 6, sextuples: 6, sextupled: 6, sextupling: 6, sixfold: 6,
+  sevenfold: 7, eightfold: 8, ninefold: 9, tenfold: 10
+}
+const DIGIT_PATTERN = /(?<![\w.])\d+(?:[.,]\d+)*(?:st|nd|rd|th)?(?:%|\+)?(?![\w.])/gi
+const NUMBER_TOKEN_PATTERN = /^(\d+(?:[.,]\d+)*)(?:(?:st|nd|rd|th))?(%|\+)?$/i
+
+function parseWordNumber(sequence: string): number | null {
+  const tokens = sequence.toLowerCase().split(/[\s-]+/).filter(token => token && token !== 'and')
+  if (tokens.length === 0) return null
+  let total = 0
+  let current = 0
+  let saw = false
+  for (const token of tokens) {
+    if (Object.hasOwn(WORD_UNITS, token)) {
+      current += WORD_UNITS[token]
+      saw = true
+    } else if (Object.hasOwn(WORD_TENS, token)) {
+      current += WORD_TENS[token]
+      saw = true
+    } else if (Object.hasOwn(WORD_SCALES, token)) {
+      const scale = WORD_SCALES[token]
+      if (scale === 100) current = (current || 1) * 100
+      else {
+        total += (current || 1) * scale
+        current = 0
+      }
+      saw = true
+    } else if (Object.hasOwn(WORD_PLURALS, token)) {
+      total += (current || 1) * WORD_PLURALS[token]
+      current = 0
+      saw = true
+    }
+  }
+  if (!saw) return null
+  return total + current
+}
+
+function multiplierWordValue(word: string): number | null {
+  const key = word.toLowerCase().replace(/[- ]/g, '')
+  return Object.hasOwn(MULTIPLIER_WORDS, key) ? MULTIPLIER_WORDS[key] : null
+}
+
+function numericValues(text: string): Set<string> {
+  const values = new Set<string>()
+  let working = text
+  working = working.replace(MULTIPLIER_WORD_PATTERN, match => {
+    const value = multiplierWordValue(match)
+    if (value !== null) values.add(`multiplier:${value}`)
+    return ' '
+  })
+  working = working.replace(/(?<![\w.])(\d+(?:\.\d+)?)\s*(?:x|times)\b/gi, (_match, raw: string) => {
+    const value = Number(raw)
+    if (Number.isFinite(value)) values.add(`multiplier:${value}`)
+    return ' '
+  })
+  working = working.replace(/(?<![\w.])x\s*(\d+(?:\.\d+)?)\b/gi, (_match, raw: string) => {
+    const value = Number(raw)
+    if (Number.isFinite(value)) values.add(`multiplier:${value}`)
+    return ' '
+  })
+  working = working.replace(/(?<![\w.])(\d+(?:[.,]\d+)?)\s*-?\s*fold\b/gi, (_match, raw: string) => {
+    const value = Number(raw.replace(/,/g, ''))
+    if (Number.isFinite(value)) values.add(`multiplier:${value}`)
+    return ' '
+  })
+  working = working.replace(WORD_TIMES_PATTERN, (_match, sequence: string) => {
+    const value = parseWordNumber(sequence)
+    if (value !== null) values.add(`multiplier:${value}`)
+    return ' '
+  })
+  working = working.replace(DIGIT_SCALE_PATTERN, (_match, raw: string, scaleWord: string) => {
+    const base = Number(raw.replace(/,/g, ''))
+    const lower = scaleWord.toLowerCase()
+    const scale = Object.hasOwn(WORD_SCALES, lower) ? WORD_SCALES[lower] : WORD_PLURALS[lower]
+    if (Number.isFinite(base) && typeof scale === 'number') values.add(String(base * scale))
+    return ' '
+  })
+  for (const match of working.matchAll(DIGIT_PATTERN)) {
+    const token = NUMBER_TOKEN_PATTERN.exec(match[0])
+    if (!token) continue
+    const value = Number(token[1].replace(/,/g, ''))
+    if (Number.isFinite(value)) values.add(String(value) + (token[2] ?? ''))
+  }
+  working.replace(WORD_NUMBER_PATTERN, (match, offset: number, source: string) => {
+    if (match.toLowerCase() === 'one') {
+      const after = source.slice(offset + match.length)
+      if (/^\s+of\b/i.test(after)) return match
+    }
+    const value = parseWordNumber(match)
+    if (value !== null) values.add(String(value))
+    return match
+  })
+  return values
+}
+
+function claimedLevel(text: string): number {
+  if (/\b(?:professionally|professional|paid|salaried|employed|employment|employer|full[- ]time|commercial|production|senior|staff|principal|lead(?:ership)?|work experience|years? of (?:professional |paid )?experience|worked (?:at|as|for)|position at|engineer at|developer at|role at)\b/i.test(text)) {
+    return LEVEL_RANK.professional
+  }
+  if (/\b(?:projects?|personal project|side project|portfolio|built|build(?:s|ing)?|develop(?:ed|ing|s)?|design(?:ed|ing|s)?|implement(?:ed|ing|s)?|creat(?:e|es|ed|ing)|deploy(?:ed|ing|s)?)\b/i.test(text)) {
+    return LEVEL_RANK.project
+  }
+  return LEVEL_RANK.learning
+}
+
 function checkGrounding(
   text: string,
   cited: Evidence[],
@@ -182,25 +328,23 @@ function checkGrounding(
 ): void {
   if (!text.trim()) return
   const evidenceText = cited.map(item => item.text).join('\n')
-  const evidenceNumbers = new Set([...evidenceText.matchAll(NUMBER_PATTERN)].map(match => match[0]))
-  const claimNumbers = new Set([...text.matchAll(NUMBER_PATTERN)].map(match => match[0]))
-  for (const number of claimNumbers) {
+  const evidenceNumbers = numericValues(evidenceText)
+  for (const number of numericValues(text)) {
     if (!evidenceNumbers.has(number)) {
       addUnique(issues, `unsupported numeric fact: ${brief(number, 40)} at ${path}`)
       addUnique(unsupported, `unsupported numeric fact: ${brief(number, 40)} at ${path}`)
     }
   }
-  const levels = new Set(cited.map(item => item.level))
-  const professionalClaim = /\b(?:professional|paid|full[- ]time|employed|employment|employer)\b/i.test(text) ||
-    /\bworked\s+(?:at|for|as)\b/i.test(text)
-  if (!levels.has('professional') && professionalClaim) {
-    addUnique(issues, `altered employment level at ${path}`)
-    addUnique(unsupported, `altered employment level: claim implies professional work not in cited evidence at ${path}`)
-  }
-  const projectClaim = /\b(?:built|developed|designed|implemented|created|deployed|production|project)\b/i.test(text)
-  if (!levels.has('professional') && !levels.has('project') && projectClaim) {
-    addUnique(issues, `altered evidence level at ${path}`)
-    addUnique(unsupported, `altered evidence level: claim implies project work for learning evidence at ${path}`)
+  const maxLevel = Math.max(...cited.map(item => LEVEL_RANK[item.level]))
+  const level = claimedLevel(text)
+  if (level > maxLevel) {
+    if (level === LEVEL_RANK.professional) {
+      addUnique(issues, `altered employment level at ${path}`)
+      addUnique(unsupported, `altered employment level: claim implies professional work not in cited evidence at ${path}`)
+    } else if (level === LEVEL_RANK.project) {
+      addUnique(issues, `altered evidence level at ${path}`)
+      addUnique(unsupported, `altered evidence level: claim implies project work for learning evidence at ${path}`)
+    }
   }
 }
 

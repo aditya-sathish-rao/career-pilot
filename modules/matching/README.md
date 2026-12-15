@@ -27,9 +27,11 @@ propagate with a short `code`.
 
 Only `match` and `draft` calls are allowed; `judge` and unknown tasks reject with
 `local-task-rejected` before fetch. Requests go to `<endpoint>/api/chat` with `stream: false` and
-an optional JSON `format` schema from the request input. Request input is either
-`{system?, prompt, schema?}` or `{messages, schema?}`. The Ollama envelope and JSON content are
-validated before returning the parsed object.
+an optional JSON `format` schema from the request input. The shared request contract is either
+`{system?, prompt, schema?}` or `{messages, schema?}`. `match` sends `{system, prompt, schema}`;
+`draft` also sends `{system, prompt, schema}` where the prompt is the JSON draft context and the
+schema requests the structured `{resume, letter, answers}` object. The Ollama envelope and JSON
+content are validated before returning the parsed object.
 
 Error codes: `local-model-missing`, `local-fetch-missing`, `local-endpoint-rejected`,
 `local-options-invalid`, `local-task-rejected`, `local-unavailable`, `local-timeout`,

@@ -90,3 +90,7 @@ Exercise the same deterministic checks, configured reviewer and owner approval p
 Follow [Automic Vault](../../docs/automic-vault.md). Map the owner's existing Exa entry to an isolated search worker only. Keep the scheduler, development fleet, reviewer and child tools free of Exa credentials. Do not use dotenv, inline keys or ambient fallback. No automatic installation. Enforce a fixed service endpoint, bounded timeouts and sanitized error codes.
 
 After owner activation, run a single public synthetic query with research off. Compare native-only and combined scans. Record requests, cache hits, confirmed unique additions, duplicates, stale leads and shortlisted additions. Enable research separately after checking citations. Roll back by disabling both flags and confirming zero external search calls on the next run. Preserve native tracking and existing approvals.
+
+## Related discovery work
+
+Use the [Agent Reach plan](agent-reach-plan.md) for early social hiring leads. Share employer confirmation, deduplication and provider budgets. Keep unconfirmed posts outside the application queue.

@@ -245,16 +245,31 @@ const YEAR_REQUIREMENT_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seve
 
 function jobTechnologyTerms(job:Job): Set<string>[] {
   const sets: Set<string>[] = []
-  for (const sentence of job.description.split(/[.!?;\n]+/)) {
-    if (!PROFESSIONAL_PATTERN.test(sentence) && !YEAR_REQUIREMENT_PATTERN.test(sentence)) continue
+  const parts = job.description.split(/([.!?;\n]+)/)
+  let current: Set<string> | null = null
+  for (let index = 0; index < parts.length; index += 2) {
+    const fragment = parts[index]
+    const delimiter = index > 0 ? parts[index - 1] : ''
+    const continuation = current !== null && /[;\n]/.test(delimiter) && !/[.!?]/.test(delimiter)
+    const qualifies = PROFESSIONAL_PATTERN.test(fragment) || YEAR_REQUIREMENT_PATTERN.test(fragment) ||
+      MANDATORY_PATTERN.test(fragment) || QUALIFICATION_PATTERN.test(fragment)
+    if (!continuation && !qualifies) {
+      current = null
+      continue
+    }
+    const text = fragment.replace(YEAR_REQUIREMENT_PATTERN, ' ')
     const terms = new Set<string>()
-    const text = sentence.replace(YEAR_REQUIREMENT_PATTERN, ' ')
     for (const token of text.toLowerCase().match(/[a-z][a-z0-9+#]*/g) ?? []) {
       if (/^[a-z]\+$/.test(token)) continue
       if (RELEVANCE_STOPWORDS.has(token)) continue
       terms.add(token)
     }
-    sets.push(terms)
+    if (continuation && current !== null) {
+      for (const term of terms) current.add(term)
+    } else {
+      current = terms
+      sets.push(current)
+    }
   }
   return sets
 }
@@ -284,7 +299,7 @@ function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds
   for (const item of professional) {
     for (const term of relevanceTerms(item.text)) evidenceTerms.add(term)
   }
-  return termSets.every(terms => [...terms].some(term => evidenceTerms.has(term)))
+  return termSets.every(terms => [...terms].every(term => evidenceTerms.has(term)))
 }
 
 function matchSchema(): Record<string, unknown> {

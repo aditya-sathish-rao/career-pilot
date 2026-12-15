@@ -15,12 +15,12 @@ It returns `hold` for malformed output, invented or ineligible resume and eviden
 outside the chosen resume, or a mandatory professional-experience requirement that cited evidence
 does not support. Project and learning evidence never satisfy a mandatory professional
 requirement. Professional evidence must also be relevant: a deterministic conservative check
-counts only terms that appear both in professional or year requirement sentences in the description
-and in an eligible skill's name or keywords. Every such sentence must be supported by cited
-professional evidence; a merely mandatory or qualification sentence naming another technology does
-not satisfy a professional requirement. Job titles alone do not create relevance terms, and there is
-no matched-skill fallback. If that intersection is empty for a professional sentence, the guard
-holds closed. Numeric tokens such as `5+`, generic listing prose outside requirement
+counts only terms that appear both in requirement fragments of the description (professional, year,
+mandatory or qualification sentences, including semicolon and newline continuations of such a
+sentence) and in an eligible skill's name or keywords. Every intersected term of every such fragment
+must appear in cited professional evidence. Job titles alone do not create relevance terms, and
+there is no matched-skill fallback. If that intersection is empty for a requirement fragment, the
+guard holds closed. Numeric tokens such as `5+`, generic listing prose outside requirement
 sentences, skill titles, generic role nouns, requirement wording, common verbs and soft-skill or
 boilerplate terms do not count as relevance. Qualification headers and bare year expectations trigger
 the same mandatory professional guard. If no meaningful requirement terms can be established, the

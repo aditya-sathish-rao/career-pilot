@@ -576,7 +576,7 @@ test('generic job titles do not satisfy technology requirements', async () => {
   assert.equal(kubernetes.decision, 'draft')
 })
 
-test('non-professional requirement sentences do not satisfy a professional requirement', async () => {
+test('every term of each mandatory requirement fragment must be supported', async () => {
   const crossProfile = structuredClone(profile)
   crossProfile.skills.push({
     name:'Kubernetes', enabled:true, titles:['Kubernetes Engineer'], keywords:['Kubernetes'],
@@ -584,9 +584,10 @@ test('non-professional requirement sentences do not satisfy a professional requi
   })
   crossProfile.evidence.push(
     {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
-    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services.'}
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services.'},
+    {id:'p4', level:'professional', text:'Five years of professional Rust and Tokio services.'}
   )
-  crossProfile.resumes.backend.push('p2', 'p3')
+  crossProfile.resumes.backend.push('p2', 'p3', 'p4')
   const crossJob = {
     ...jobs[1], id:'demo:22', title:'Software Engineer',
     description:'Requires five years of professional experience with Kubernetes. Requires experience with Rust and Tokio.'
@@ -598,15 +599,71 @@ test('non-professional requirement sentences do not satisfy a professional requi
     'evidence-ids':['p2']
   }))
   assert.equal(rustOnly.decision, 'hold')
-  assert.equal(rustOnly.reason, 'uncertain-mandatory-requirement')
-  const kubernetes = await match(crossProfile, crossJob, async () => ({
+  const kubernetesOnly = await match(crossProfile, crossJob, async () => ({
     decision:'draft',
-    reason:'Cites professional Kubernetes evidence for the professional requirement.',
+    reason:'Cites Kubernetes without the Rust and Tokio requirement.',
     'resume-id':'backend',
     'evidence-ids':['p3']
   }))
-  assert.equal(kubernetes.decision, 'draft')
-  assert.deepEqual(kubernetes['evidence-ids'], ['p3'])
+  assert.equal(kubernetesOnly.decision, 'hold')
+  const fullySupported = await match(crossProfile, crossJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional evidence for every requirement term.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3', 'p4']
+  }))
+  assert.equal(fullySupported.decision, 'draft')
+  assert.deepEqual(fullySupported['evidence-ids'], ['p2', 'p3', 'p4'])
+
+  const conjunctiveJob = {
+    ...jobs[1], id:'demo:23', title:'Software Engineer',
+    description:'Requires five years of professional experience with Rust and Kubernetes.'
+  }
+  const conjunctiveRust = await match(crossProfile, conjunctiveJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust for a Rust and Kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(conjunctiveRust.decision, 'hold')
+  const conjunctiveBoth = await match(crossProfile, conjunctiveJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(conjunctiveBoth.decision, 'draft')
+
+  const continuationJob = {
+    ...jobs[1], id:'demo:24', title:'Software Engineer',
+    description:'Requires five years of professional experience with Rust. Kubernetes is mandatory.'
+  }
+  const continuationRust = await match(crossProfile, continuationJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the mandatory Kubernetes fragment.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(continuationRust.decision, 'hold')
+  const continuationBoth = await match(crossProfile, continuationJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(continuationBoth.decision, 'draft')
+
+  const semicolonJob = {
+    ...jobs[1], id:'demo:25', title:'Software Engineer',
+    description:'Requires five years of professional experience with Rust; Kubernetes'
+  }
+  const semicolonRust = await match(crossProfile, semicolonJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the semicolon continuation.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(semicolonRust.decision, 'hold')
 })
 
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {

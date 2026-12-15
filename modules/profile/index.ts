@@ -14,8 +14,15 @@ function requireStringArray(value: unknown, field: string): string[] {
   return value
 }
 
-function normalizedKey(value: string): string {
-  return value.trim().toLowerCase()
+function normalizePhrase(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+function bannedPhrasePattern(phrase: string): RegExp | null {
+  const needle = normalizePhrase(phrase)
+  if (!needle) return null
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`)
 }
 
 function compareText(a: string, b: string): number {
@@ -79,11 +86,13 @@ export function compile(profile: Profile): Plan {
     }
   }
 
-  const excludedTitles = new Set(
-    requireStringArray(profile['excluded-titles'], 'excluded-titles')
-      .map(normalizedKey)
-      .filter(Boolean),
-  )
+  const excludedTitlePatterns = requireStringArray(profile['excluded-titles'], 'excluded-titles')
+    .map(bannedPhrasePattern)
+    .filter((pattern): pattern is RegExp => pattern !== null)
+  const isExcludedTitle = (value: string): boolean => {
+    const haystack = normalizePhrase(value)
+    return excludedTitlePatterns.some(pattern => pattern.test(haystack))
+  }
   requireStringArray(profile['excluded-companies'], 'excluded-companies')
 
   const titleMap = new Map<string, string>()
@@ -95,17 +104,17 @@ export function compile(profile: Profile): Plan {
     for (const keyword of skill.keywords) addUnique(keywordMap, keyword)
   }
 
-  const titles = [...titleMap.entries()]
-    .filter(([key]) => !excludedTitles.has(key))
-    .map(([, value]) => value)
+  const titles = [...titleMap.values()]
+    .filter(value => !isExcludedTitle(value))
     .sort(compareText)
-  const keywords = [...keywordMap.values()].sort(compareText)
+  const keywords = [...keywordMap.values()]
+    .filter(value => !isExcludedTitle(value))
+    .sort(compareText)
 
   const queryMap = new Map<string, string>()
   for (const value of [...titles, ...keywords]) addUnique(queryMap, value)
-  const queries = [...queryMap.entries()]
-    .filter(([key]) => !excludedTitles.has(key))
-    .map(([, value]) => value)
+  const queries = [...queryMap.values()]
+    .filter(value => !isExcludedTitle(value))
     .sort(compareText)
 
   return {titles, keywords, queries}

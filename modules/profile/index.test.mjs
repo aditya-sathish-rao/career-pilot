@@ -63,6 +63,25 @@ test('banned titles are excluded case-insensitively after trimming',()=>{
   assert.deepEqual(plan, {titles:[], keywords:['Rust','Tokio'], queries:['Rust','Tokio']})
 })
 
+test('banned title phrases match on word boundaries across titles, keywords and queries',()=>{
+  const base = clone(fixture.profile)
+  const profile = {
+    ...base,
+    'excluded-titles':['  Principal  '],
+    skills:[{
+      ...base.skills[0],
+      titles:['Principal Rust Architect','Rust Developer','Principality Engineer'],
+      keywords:['Rust','Principal','Principalish'],
+    }],
+  }
+  const plan = compile(profile)
+  assert.deepEqual(plan, {
+    titles:['Principality Engineer','Rust Developer'],
+    keywords:['Principalish','Rust'],
+    queries:['Principalish','Principality Engineer','Rust','Rust Developer'],
+  })
+})
+
 test('trims and deduplicates titles and keywords case-insensitively across skills',()=>{
   const base = clone(fixture.profile)
   const extra = {
@@ -131,9 +150,9 @@ test('does not infer skill level from titles or names',()=>{
   profile.skills = [{
     ...profile.skills[0],
     name:'Senior Principal Rust',
-    titles:['Principal Rust Architect'],
+    titles:['Senior Rust Architect'],
   }]
   const plan = compile(profile)
-  assert.deepEqual(plan.titles, ['Principal Rust Architect'])
+  assert.deepEqual(plan.titles, ['Senior Rust Architect'])
   assert.equal(profile.evidence[0].level, 'learning')
 })

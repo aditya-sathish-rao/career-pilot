@@ -171,10 +171,11 @@ function held(reason:string): Match {
 
 const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|needs?|needed|should\s+have|prerequisites?|essential|critical|crucial|necessary)\b/i
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
-const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?[\s\-\u2010-\u2015]*(?:years?|yrs?)\b/i
+const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s\-\u2010-\u2015]+(?:one|two|three|four|five|six|seven|eight|nine))?)\+?[\s\-\u2010-\u2015]*(?:years?|yrs?)\b/i
 const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b/i
-const REQUIREMENT_HEADER_PATTERN = /^[^\p{L}]*?(?:what\s+you(?:['\u2019]ll|\s+will)?\s+bring|you(?:['\u2019]ll|\s+will)\s+bring|your\s+background)\b/iu
-const EXCLUDED_SECTION_PATTERN = /^[^\p{L}]*?(?:about\s+us|about\s+the\s+company|benefits|perks|how\s+to\s+apply|what\s+we\s+offer)\s*(?::|[.!?]?$)/iu
+const LIST_MARKER_PREFIX = String.raw`(?:[^\p{L}]*?(?:step\s+\d+[a-z]?|[a-z]{1,3}|\d+[a-z]?)\s*[.)\]:]\s*)?[^\p{L}]*?`
+const REQUIREMENT_HEADER_PATTERN = new RegExp(`^${LIST_MARKER_PREFIX}(?:what\\s+you(?:['\u2018\u2019\u02bc\u0060]ll|\\s+will)?\\s+bring|you(?:['\u2018\u2019\u02bc\u0060]ll|\\s+will)\\s+bring|your\\s+background)\\b`, 'iu')
+const EXCLUDED_SECTION_PATTERN = new RegExp(`^${LIST_MARKER_PREFIX}(?:about\\s+us|about\\s+the\\s+company|benefits|perks|how\\s+to\\s+apply|what\\s+we\\s+offer)\\s*(?::|[.!?]?$)`, 'iu')
 
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`

@@ -84,7 +84,7 @@ test('period-terminated excluded header does not become qualifications', async (
   assert.equal(await decision(description,[rust]),'draft')
 })
 
-for (const year of ['5-year','five-year','5\u2013year']) {
+for (const year of ['5-year','five-year','5\u2013year','eleven-year','twenty-one-year','twenty one years']) {
   test('hyphenated year expectation requires relevant professional evidence for '+year, async () => {
     const description = 'Requires a '+year+' background in Rust with Kubernetes in production.'
     assert.equal(await decision(description,[rust]),'hold')
@@ -109,6 +109,21 @@ test('bulleted requirement header alone after excluded section counts following 
 test('bulleted inline excluded section does not become qualifications', async () => {
   assert.equal(await decision(prefix+'\n- Benefits: Annual team trips and flexible hours are included.',[rust]),'draft')
 })
+
+for (const header of ["a) You'll bring:", "Step 1: You'll bring:", 'You\u2018ll bring:', 'You\u02bcll bring:', 'You`ll bring:']) {
+  test('lettered, step, or apostrophe-variant header after excluded section counts for '+JSON.stringify(header), async () => {
+    const description = 'About us:\nWe make bicycles.\n'+header+' Kubernetes in production.\n'+prefix
+    assert.equal(await decision(description,[rust]),'hold')
+    assert.equal(await decision(description,[rust,k8s]),'draft')
+  })
+}
+
+for (const header of ['a) Benefits:', 'Step 1: Benefits:']) {
+  test('lettered or step excluded header does not become qualifications for '+header, async () => {
+    const description = prefix+'\n'+header+' Annual team trips and flexible hours are included.'
+    assert.equal(await decision(description,[rust]),'draft')
+  })
+}
 
 test('soft skill wording cannot hide a technical term', async () => {
   const description = prefix+' Strong Kubernetes skills.'

@@ -1,6 +1,8 @@
 # Working agreement
 
-Use snake_case for project identifiers, fields, files and directories. Preserve standard filenames, TypeScript type names and upstream API spellings.
+Use lowercase kebab-case for project names, directories, file stems, skill IDs, npm scripts and project-owned multiword JSON keys. Quote hyphenated TypeScript properties and use bracket access. Use camelCase for executable identifiers and PascalCase for types because hyphens are operators. Preserve AGENTS.md, README.md, SKILL.md, tool-required filenames and upstream API names. Run npm test before handoff.
+
+Consult [skill selection](docs/skills.md) for the assigned ticket. Follow the local fallback when a skill is unavailable. No automatic installs or nested agent dispatch.
 
 1. Take one assigned ID. Run `node scripts/brief.mjs A` with that ID to see the owned path and exports. Read its section of [TASKS](docs/tasks.md), the [architecture](docs/architecture.md) and [types](contracts/v1.ts).
 2. Work in a separate local clone. Create your own directory under modules. Place index.ts, tests named *.test.mjs and any local README there. Use Node 24 native erasable TypeScript, explicit .ts imports and import type for types. Use named exports and dependency injection for clients, filesystem roots and clocks. Use node:test and node:assert/strict.

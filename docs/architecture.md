@@ -34,7 +34,7 @@ Use stable provider and posting IDs. For missing IDs hash the canonical posting 
 
 Only the owner can approve, reject or confirm applied. A notification, GPT pass or agent changing a Kanban card cannot authorize submission. Recompute the digest before approval. On any change invalidate the review and requeue. Never mutate an approved version. A timeout after manual submission requires checking the employer confirmation before updating the tracker.
 
-I computes SHA-256 of UTF-8 JSON with recursively sorted object keys and preserved array order over {version:1,job,kit,evidence,policy_version}. Bind the exact rendered PDF bytes via pdf_sha256. Include all answers and final text. Store digest alongside GPT results locally, never trust a hash supplied by a model. Profile changes re-evaluate affected matches. Unrelated history remains intact.
+I computes SHA-256 of UTF-8 JSON with recursively sorted object keys and preserved array order over {version:1,job,kit,evidence,policy-version}. Bind the exact rendered PDF bytes via pdf-sha256. Include all answers and final text. Store digest alongside GPT results locally, never trust a hash supplied by a model. Profile changes re-evaluate affected matches. Unrelated history remains intact.
 
 ## Trust boundaries and operating limits
 

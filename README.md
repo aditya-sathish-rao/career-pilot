@@ -19,6 +19,7 @@ npm run --silent brief -- A
 - [Architecture and failure handling](docs/architecture.md)
 - [Owner checklist and deployment gates](docs/owner.md)
 - [Agent instructions](AGENTS.md) · [Shared types](contracts/v1.ts) · [Synthetic example](fixtures/rust.json)
+- [Hermes and fleet skills](docs/skills.md)
 - [Review checklist](docs/review.md)
 
 This is a private project. Keep real career material outside this checkout. DeepSeek agents only need the scaffold and fictional data.

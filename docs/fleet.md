@@ -8,7 +8,7 @@ From the main checkout, run this example once per ID A through H. Choose a fresh
 
 ```sh
 id=A
-dest="../career_pilot_$(echo "$id" | tr A-Z a-z)"
+dest="../career-pilot-$(echo "$id" | tr A-Z a-z)"
 git clone --no-hardlinks --branch main . "$dest"
 git -C "$dest" switch -c "build/$id"
 node scripts/brief.mjs "$id"
@@ -22,7 +22,7 @@ First inspect each returned commit. For a local clone, from a clean main branch,
 
 ```sh
 id=A
-git fetch "../career_pilot_$(echo "$id" | tr A-Z a-z)" "build/$id:refs/heads/incoming/$id"
+git fetch "../career-pilot-$(echo "$id" | tr A-Z a-z)" "build/$id:refs/heads/incoming/$id"
 git diff --stat "main...incoming/$id"
 git diff "main...incoming/$id"
 ```

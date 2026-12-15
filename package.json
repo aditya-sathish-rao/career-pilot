@@ -1,5 +1,5 @@
 {
-  "name": "career_pilot",
+  "name": "career-pilot",
   "private": true,
   "type": "module",
   "engines": {"node": ">=24"},

@@ -28,13 +28,33 @@ test('sample references resolve and expected results align',()=>{
   assert.equal(jobs.length,expected.length)
   assert.equal(new Set(jobs.map(j=>j.id)).size,jobs.length)
   for(const skill of profile.skills){
-    for(const id of [...skill.evidence_ids,...profile.resumes[skill.resume_id]]) assert.ok(profile.evidence.some(e=>e.id===id))
+    for(const id of [...skill['evidence-ids'],...profile.resumes[skill['resume-id']]]) assert.ok(profile.evidence.some(e=>e.id===id))
   }
 })
 test('local documentation links resolve',()=>{
-  for(const path of ['README.md','AGENTS.md',...['fleet','owner','architecture','review','tasks'].map(n=>'docs/'+n+'.md')]){
+  for(const path of ['README.md','AGENTS.md',...['fleet','owner','architecture','review','tasks','skills'].map(n=>'docs/'+n+'.md')]){
     for(const [,url] of read(path).matchAll(/\]\(([^)]+)\)/g)){
       if(!url.startsWith('https://')) assert.ok(existsSync(resolve(dirname(path),url)),url)
     }
   }
+})
+test('project paths, package and sample JSON fields use kebab-case',()=>{
+  const kebab = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+  const pkg = JSON.parse(read('package.json'))
+  assert.equal(pkg.name,'career-pilot')
+  for(const key of Object.keys(pkg.scripts)) assert.match(key,kebab)
+  const files=execFileSync('git',['ls-files','-z','--cached','--others','--exclude-standard'],{encoding:'utf8'})
+  for(const file of files.split('\0').filter(Boolean)){
+    for(const part of file.split('/')){
+      if(['AGENTS.md','README.md','SKILL.md','LICENSE','.gitignore'].includes(part)) continue
+      for(const stem of part.replace(/^\./,'').split('.')) assert.match(stem,kebab,file)
+    }
+  }
+  function check(value){
+    if(value && typeof value==='object') for(const [key,child] of Object.entries(value)){
+      assert.match(key,kebab)
+      check(child)
+    }
+  }
+  check(fixture)
 })

@@ -1,0 +1,12 @@
+[
+  ["A","Profile compiler",[],["profile"],"compile"],
+  ["B","Discovery",[],["discovery"],"scan"],
+  ["C","Matching and local model",[],["matching"],"match"],
+  ["D","Evidence and drafting",[],["drafting"],"draft"],
+  ["E","GPT reviewer",[],["review"],"judge"],
+  ["F","Approval history",[],["history"],"append","latest"],
+  ["G","Phone notifications",[],["phone"],"notify"],
+  ["H","Compatibility probe",[],["compat"]],
+  ["I","Offline integration",["A","B","C","D","E","F","G"],["runner"]],
+  ["J","Local deployment",["H","I"],["deployment"]]
+]

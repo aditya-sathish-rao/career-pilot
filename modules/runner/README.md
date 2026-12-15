@@ -71,15 +71,14 @@ through `kit['pdf-sha256']`.
 3. Resume durable stages and skip finished versions (same job and profile fingerprints and
    finished history state). A changed job listing or changed artifact on disk invalidates a
    pending-owner or reviewed version to `selected`; an approved changed version moves to `held`;
-   `applied` never reopens automatically. Each job records a dependency fingerprint over every
-   enabled skill with a present resume, those resumes' orders, evidence level/text for every
-   resume-order, skill `evidence-ids` and cited id, and the exclusion lists, mirroring what the
-   matcher sends to the model. Evidence referenced by no enabled skill or resume and not cited is
-   outside every dependency. A changed dependency re-evaluates only affected jobs through match
-   and draft: pending-owner, reviewed or drafted versions are invalidated to `selected` with a
-   `profile-changed` transition; affected held and skipped jobs reopen to `found` with a null
-   digest and re-evaluate; unaffected jobs preserve state, history, attempts and feedback; rejected
-   history stays closed; approved versions are never mutated.
+   `applied` never reopens automatically. Each checkpoint entry records one whole-profile
+   fingerprint over skills, evidence, resumes and exclusions. In wave 2 any profile change is
+   treated as affecting every scanned job: pending-owner, reviewed or drafted versions are
+   invalidated to `selected` with a `profile-changed` transition; held and skipped jobs reopen to
+   `found` with a null digest and re-evaluate (attempts and feedback reset); rejected history stays
+   closed; approved versions are never mutated. Scoping invalidation to per-job affected inputs is
+   deferred to wave 3 as backlog task `wave3-profile-fingerprint`; until then unrelated history does
+   not stay intact across a profile edit.
 4. Persist `found`, match, persist `skip`/`hold`/`selected`. Finish the match before drafting.
 5. Draft, read the rendered PDF, validate completeness (known cited evidence, job id, no
    unanswered required question, at least one resume claim), persist immutable artifacts, then
@@ -110,17 +109,17 @@ transport and a fake opt-in judge. Covered behavior: manual default with one del
 one hold and one skip; zero judge calls; artifact and digest persistence; duplicate prevention
 on rerun; restart recovery after an interrupt following drafting; lock failure and release in
 `finally`; runner-level digest/approval stale rejection and approved distinct from applied;
-changed-artifact and tampered-PDF requeue with successful redraft; per-job dependency-scoped
-profile changes re-evaluating only affected pending-owner artifacts while unreferenced profile edits
-leave job history and held judge attempts intact; affected held and skipped jobs reopening to
-`found` and lifting holds or exclusions; held jobs re-evaluating when uncited eligible evidence
-level or text changes; rejected history staying closed and approved versions staying immutable;
+changed-artifact and tampered-PDF requeue with successful redraft; whole-profile fingerprint
+invalidation re-evaluating scanned jobs on any profile edit (including held and skipped reopening
+to `found`, lifting holds or exclusions, and resetting held judge attempts); held jobs re-evaluating
+when uncited eligible evidence level or text changes; rejected history staying closed and approved
+versions staying immutable;
 legacy or unscanned checkpoint entries with a null profile fingerprint remaining readable; opt-in
 judge pass; revision feedback; revision-limit exhaustion after three attempts;
 persisted attempts and feedback across restarts; judge failure holding without manual fallback;
 incomplete kit hold; per-job error isolation with safe reasons; disabled Rust empty plan;
 failed notice retry and receipt dedupe; required pending-notice port; explicit store form;
-invalid store/ports/remote/local and corrupt checkpoint fail closed. The offline demo also
+invalid store/ports/remote/local and corrupt checkpoint fail closed. Per-job dependency-fingerprint scoping is deferred to wave 3 as backlog task `wave3-profile-fingerprint`. The offline demo also
 covers revision-limit exhaustion and interrupted mid-revision restart persistence with the fake
 opt-in judge, without any live GPT or network call.
 

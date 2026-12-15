@@ -260,17 +260,15 @@ function jobTechnologyTerms(job:Job): Set<string> {
 }
 
 function requirementTerms(job:Job, skills:Skill[]): Set<string> {
-  const jobTerms = jobTechnologyTerms(job)
-  const matched = new Set<string>()
+  const vocabulary = new Set<string>()
   for (const skill of skills) {
-    const phrases = [skill.name, ...skill.titles, ...skill.keywords]
-    const matchesJob = phrases.some(phrase => hasPhrase(job.title, phrase) || hasPhrase(job.description, phrase))
-    if (!matchesJob) continue
-    for (const term of skillTerms(skill)) matched.add(term)
+    for (const term of skillTerms(skill)) vocabulary.add(term)
   }
-  if (jobTerms.size > 0) return jobTerms
-  if (matched.size > 0) return matched
-  return new Set<string>()
+  const terms = new Set<string>()
+  for (const term of jobTechnologyTerms(job)) {
+    if (vocabulary.has(term)) terms.add(term)
+  }
+  return terms
 }
 
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {

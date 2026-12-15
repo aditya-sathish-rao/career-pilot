@@ -213,8 +213,10 @@ test('unrelated professional evidence cannot satisfy a mandatory professional re
     'resume-id':'backend',
     'evidence-ids':['p2']
   }))
-  assert.equal(viaMatchedSkill.decision, 'draft')
-  assert.equal(viaMatchedSkill['resume-id'], 'backend')
+  assert.equal(viaMatchedSkill.decision, 'hold')
+  assert.equal(viaMatchedSkill.reason, 'uncertain-mandatory-requirement')
+  assert.equal(viaMatchedSkill['resume-id'], null)
+  assert.deepEqual(viaMatchedSkill['evidence-ids'], [])
 })
 
 test('unrelated professional evidence sharing boilerplate terms cannot satisfy a mandatory requirement', async () => {
@@ -297,6 +299,10 @@ test('job technology terms drive relevance instead of generic listing prose', as
   assert.equal(proseOnly.reason, 'uncertain-mandatory-requirement')
 
   const kubernetesProfile = structuredClone(profile)
+  kubernetesProfile.skills.push({
+    name:'Kubernetes', enabled:true, titles:['Kubernetes Engineer'], keywords:['Kubernetes'],
+    'evidence-ids':['p3'], 'resume-id':'backend'
+  })
   kubernetesProfile.evidence.push(
     {id:'p2', level:'professional', text:'Five years of professional customer communication and documentation skills.'},
     {id:'p3', level:'professional', text:'Five years of professional Kubernetes operations.'}
@@ -476,7 +482,21 @@ test('lowercase technology terms in requirement sentences drive relevance', asyn
 
   kubernetesProfile.evidence.push({id:'p3', level:'professional', text:'Five years of professional kubernetes services.'})
   kubernetesProfile.resumes.backend.push('p3')
-  const lowercaseKubernetes = await match(kubernetesProfile, lowercaseJob, async () => ({
+  const lowercaseWithoutSkill = await match(kubernetesProfile, lowercaseJob, async () => ({
+    decision:'draft',
+    reason:'Cites kubernetes evidence without a Kubernetes skill.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(lowercaseWithoutSkill.decision, 'hold')
+  assert.equal(lowercaseWithoutSkill.reason, 'uncertain-mandatory-requirement')
+
+  const kubernetesSkillProfile = structuredClone(kubernetesProfile)
+  kubernetesSkillProfile.skills.push({
+    name:'Kubernetes', enabled:true, titles:['Kubernetes Engineer'], keywords:['Kubernetes'],
+    'evidence-ids':['p3'], 'resume-id':'backend'
+  })
+  const lowercaseKubernetes = await match(kubernetesSkillProfile, lowercaseJob, async () => ({
     decision:'draft',
     reason:'Cites relevant professional kubernetes evidence.',
     'resume-id':'backend',
@@ -486,8 +506,48 @@ test('lowercase technology terms in requirement sentences drive relevance', asyn
   assert.deepEqual(lowercaseKubernetes['evidence-ids'], ['p3'])
 })
 
+test('generic requirement prose sharing non-skill terms cannot satisfy a technology requirement', async () => {
+  const agileProfile = structuredClone(profile)
+  agileProfile.evidence.push({
+    id:'p2', level:'professional',
+    text:'Five years of professional agile coaching and collaborative facilitation for bakery teams.'
+  })
+  agileProfile.resumes.backend.push('p2')
+  const agileJob = {
+    ...jobs[1], id:'demo:20', title:'Software Engineer',
+    description:'Requires five years of professional experience with Kubernetes in agile, collaborative teams.'
+  }
+  const agile = await match(agileProfile, agileJob, async () => ({
+    decision:'draft',
+    reason:'Cites agile and collaborative work for a Kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(agile.decision, 'hold')
+  assert.equal(agile.reason, 'uncertain-mandatory-requirement')
+
+  const healthcareProfile = structuredClone(profile)
+  healthcareProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional healthcare services.'})
+  healthcareProfile.resumes.backend.push('p2')
+  const healthcareJob = {
+    ...jobs[1], id:'demo:21', title:'Software Engineer',
+    description:'Requires five years of professional experience with Kubernetes in healthcare.'
+  }
+  const healthcare = await match(healthcareProfile, healthcareJob, async () => ({
+    decision:'draft',
+    reason:'Cites healthcare work for a Kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(healthcare.decision, 'hold')
+})
+
 test('generic job titles do not satisfy technology requirements', async () => {
   const backendProfile = structuredClone(profile)
+  backendProfile.skills.push({
+    name:'Kubernetes', enabled:true, titles:['Kubernetes Engineer'], keywords:['Kubernetes'],
+    'evidence-ids':['p3'], 'resume-id':'backend'
+  })
   backendProfile.evidence.push(
     {id:'p2', level:'professional', text:'Five years of professional backend development.'},
     {id:'p3', level:'professional', text:'Five years of professional Kubernetes services.'}

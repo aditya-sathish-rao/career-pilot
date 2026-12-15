@@ -411,7 +411,7 @@ test('tampered PDF under pending-owner requeues and redrafts to a valid artifact
   assert.equal((await readApplicationVersion(h.artifactsRoot, 'demo:1', digest)).digest, digest)
 })
 
-test('profile evidence changes re-evaluate only the affected pending-owner job', async t => {
+test('profile evidence changes re-evaluate scanned jobs under whole-profile invalidation', async t => {
   const h = await makeHarness(t)
   const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
   const firstJob = first.jobs.find(item => item['job-id'] === 'demo:1')
@@ -491,7 +491,7 @@ test('held jobs re-evaluate when uncited eligible evidence changes', async t => 
   assert.ok(demo2History.events.some(event => event.from === 'held' && event.to === 'found' && event.reason === 'profile-changed'))
 })
 
-test('unreferenced profile evidence edits leave job history and attempts intact', async t => {
+test('any profile edit re-evaluates scanned jobs under whole-profile invalidation', async t => {
   const h = await makeHarness(t)
   await run(h.profile, h.ports, h.local, null, h.store, h.clock)
   const historyPaths = ['demo:1', 'demo:2', 'demo:3'].map(jobId => join(h.historyRoot, 'jobs', createHash('sha256').update(jobId).digest('hex') + '.json'))
@@ -500,10 +500,12 @@ test('unreferenced profile evidence edits leave job history and attempts intact'
   const changedProfile = structuredClone(h.profile)
   changedProfile.evidence.push({ id: 'p-unused', level: 'professional', text: 'Unused evidence not referenced by any skill or resume.' })
   const second = await run(changedProfile, h.ports, h.local, null, h.store, h.clock)
-  assert.ok(second.jobs.every(item => item.decision === 'finished'))
-  assert.deepEqual(h.counts, countsBefore)
+  assert.deepEqual(second.jobs.map(item => item.decision), ['draft', 'hold', 'skip'])
+  assert.deepEqual(second.jobs.map(item => item.state), ['pending-owner', 'held', 'skipped'])
+  assert.equal(h.counts.match, countsBefore.match + 2)
+  assert.equal(h.counts.draft, countsBefore.draft + 1)
   for (let index = 0; index < historyPaths.length; index += 1) {
-    assert.equal(await readFile(historyPaths[index], 'utf8'), before[index])
+    assert.notEqual(await readFile(historyPaths[index], 'utf8'), before[index])
   }
 })
 
@@ -711,7 +713,7 @@ test('revision attempts and feedback persist across restarts instead of resettin
   assert.equal((await readdir(h.stateRoot)).includes('run.lock'), false)
 })
 
-test('unrelated profile edit preserves held judge attempts and history', async t => {
+test('any profile edit resets held judge attempts under whole-profile invalidation', async t => {
   const h = await makeHarness(t)
   const remote = async () => reviseVerdict('Tie the letter to the role.')
   await run(h.profile, h.ports, h.local, remote, h.store, h.clock)
@@ -725,9 +727,11 @@ test('unrelated profile edit preserves held judge attempts and history', async t
   changedProfile.evidence.push({ id: 'p-unused', level: 'professional', text: 'Unused evidence not referenced by any skill or resume.' })
   const second = await run(changedProfile, h.ports, h.local, remote, h.store, h.clock)
   assert.equal(second.jobs.find(item => item['job-id'] === 'demo:1').state, 'held')
-  assert.equal(await readFile(historyPath, 'utf8'), historyBefore)
-  assert.equal(h.counts.draft, countsBefore.draft)
-  assert.equal(h.counts.judge, countsBefore.judge)
+  assert.notEqual(await readFile(historyPath, 'utf8'), historyBefore)
+  const rawHistory = JSON.parse(await readFile(historyPath, 'utf8'))
+  assert.ok(rawHistory.events.some(event => event.from === 'held' && event.to === 'found' && event.reason === 'profile-changed'))
+  assert.equal(h.counts.draft, countsBefore.draft + 3)
+  assert.equal(h.counts.judge, countsBefore.judge + 3)
   const checkpoint = JSON.parse(await readFile(join(h.stateRoot, 'checkpoint.json'), 'utf8'))
   const entry = checkpoint.jobs.find(item => item['job-id'] === 'demo:1')
   assert.equal(entry.attempt, 2)

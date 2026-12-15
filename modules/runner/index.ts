@@ -244,17 +244,6 @@ const jobCopy = (job: Job): Job => ({
 const jobFingerprint = (job: Job): string =>
   sha256Hex(Buffer.from(canonicalJson(jobCopy(job)), 'utf8'))
 
-const normalizePhrase = (value: string): string =>
-  value.trim().toLowerCase().replace(/\s+/g, ' ')
-
-const hasPhrase = (text: string, phrase: string): boolean => {
-  const hay = normalizePhrase(text)
-  const needle = normalizePhrase(phrase)
-  if (needle.length === 0) return false
-  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(hay)
-}
-
 const blankEntry = (jobId: string, fingerprint: string, profileFingerprint: string): CheckpointJob => ({
   'job-id': jobId,
   'job-fingerprint': fingerprint,
@@ -642,61 +631,14 @@ export async function run(
       return sha256Hex(Buffer.from('job-changed\u0000' + job.id + '\u0000' + jobFingerprint(job), 'utf8'))
     }
 
+    const profileFingerprint = sha256Hex(Buffer.from(canonicalJson({
+      skills: profile.skills,
+      evidence: profile.evidence,
+      resumes: profile.resumes,
+      'excluded-companies': profile['excluded-companies'],
+      'excluded-titles': profile['excluded-titles'],
+    }), 'utf8'))
     let jobSummaries: RunnerJobSummary[] = []
-
-    const jobProfileDependency = (job: Job, match: StoredMatch | null): string => {
-      const matchedResumeId = match ? match['resume-id'] : null
-      const skills = profile.skills
-        .filter(skill => skill.enabled && Object.hasOwn(profile.resumes, skill['resume-id']))
-        .map(skill => ({ ...skill }))
-        .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)))
-      const resumeOrderById = new Map<string, string[]>()
-      for (const skill of skills) {
-        const resumeId = skill['resume-id']
-        if (!resumeOrderById.has(resumeId)) resumeOrderById.set(resumeId, profile.resumes[resumeId])
-      }
-      const resumes = [...resumeOrderById.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([id, order]) => ({ id, order: [...order] }))
-      const evidenceIds = new Set<string>()
-      for (const [, order] of resumeOrderById) {
-        for (const id of order) evidenceIds.add(id)
-      }
-      for (const skill of skills) {
-        for (const id of skill['evidence-ids']) evidenceIds.add(id)
-      }
-      if (matchedResumeId !== null) {
-        const order = profile.resumes[matchedResumeId]
-        if (Array.isArray(order)) {
-          for (const id of order) evidenceIds.add(id)
-        }
-      }
-      if (match) {
-        for (const id of match['evidence-ids']) evidenceIds.add(id)
-      }
-      const evidenceInputs = [...evidenceIds]
-        .sort()
-        .map(id => {
-          const item = profile.evidence.find(entry => entry.id === id)
-          return item ? { id: item.id, level: item.level, text: item.text } : { id, missing: true }
-        })
-      const exclusions = {
-        all: {
-          'excluded-companies': [...profile['excluded-companies']],
-          'excluded-titles': [...profile['excluded-titles']],
-        },
-        matched: {
-          'excluded-companies': profile['excluded-companies'].filter(value => hasPhrase(job.company, value)),
-          'excluded-titles': profile['excluded-titles'].filter(value => hasPhrase(job.title, value)),
-        },
-      }
-      return sha256Hex(Buffer.from(canonicalJson({
-        skills,
-        resumes,
-        evidence: evidenceInputs,
-        exclusions,
-      }), 'utf8'))
-    }
 
     const summaryFor = (
       job: Job,
@@ -725,7 +667,7 @@ export async function run(
     const saveEntry = async (job?: Job): Promise<void> => {
       if (job) {
         const entry = findEntry(job.id)
-        if (entry) entry['profile-fingerprint'] = jobProfileDependency(job, entry.match)
+        if (entry) entry['profile-fingerprint'] = profileFingerprint
       }
       await saveCheckpoint(store.root, checkpoint, clock)
     }
@@ -1019,7 +961,7 @@ export async function run(
       const fingerprint = jobFingerprint(job)
       let entry = findEntry(job.id)
       if (!entry) {
-        entry = blankEntry(job.id, fingerprint, jobProfileDependency(job, null))
+        entry = blankEntry(job.id, fingerprint, profileFingerprint)
         addEntry(entry)
       }
       const previousFingerprint = entry['job-fingerprint']
@@ -1033,9 +975,8 @@ export async function run(
         entry.stage = null
         entry['last-error'] = null
       }
-      const dependencyFingerprint = jobProfileDependency(job, entry.match)
-      const profileChanged = !jobChanged && entry['profile-fingerprint'] !== dependencyFingerprint
-      if (jobChanged) entry['profile-fingerprint'] = dependencyFingerprint
+      const profileChanged = !jobChanged && entry['profile-fingerprint'] !== profileFingerprint
+      if (jobChanged) entry['profile-fingerprint'] = profileFingerprint
       let latest = await ports.latest(job.id)
 
       if (latest && latest.to === 'applied') {
@@ -1091,7 +1032,7 @@ export async function run(
 
       if (profileChanged) {
         if (latest && (latest.to === 'pending-owner' || latest.to === 'reviewed')) {
-          const changed = invalidationDigest(job.id, latest.digest, 'profile-changed:' + dependencyFingerprint)
+          const changed = invalidationDigest(job.id, latest.digest, 'profile-changed:' + profileFingerprint)
           const event = await appendEvent(job.id, latest.to, 'selected', changed, 'profile-changed')
           entry.stage = 'selected'
           entry.digest = null

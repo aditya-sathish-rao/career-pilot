@@ -2,6 +2,14 @@
 
 Give each worker this file alongside its existing task brief. This is a planning addendum to [tasks B, H, I and J](../../docs/tasks.md). It does not enable a service. The coordinator should include this link in those briefs. Native Career-Ops discovery must still work with Exa disabled, unavailable or out of budget.
 
+## Priority optimization · discover once, scan directly
+
+Use Exa to find employers missing from Career-Ops. After confirming an eligible opening on a supported employer board, reuse [Career-Ops’ existing portal workflow](https://github.com/career-ops-hq/career-ops/blob/main/docs/KEEPING_PORTALS_LIVE.md). Do not build another employer database, query scheduler or scoring service.
+
+- **Wave 2 · B and I** — simulate two runs with fake adapters. B returns a board candidate in local provenance only after verifying the employer and official board. I scans tracked boards first. Before spending on an employer-specific discovery query, skip it if that exact board was successfully scanned this run, even when there were no matching roles. Keep broad role searches eligible to discover new employers. Never exclude an entire shared ATS domain.
+- **Wave 3 · H and J** — H verifies the pinned Career-Ops resolver and validation commands. J previews the resolved board and compares its provider and board ID with the confirmed source and existing entries, including aliases. Append only a verified, supported, previously untracked board to the private `portals.yml` under `tracked_companies`. Use the existing authorized configuration update and rollback path. Preserve exclusions and manual edits. On ambiguity or validation failure leave the configuration unchanged.
+- **Fallback** — if the direct scan fails or the board is unsupported, allow the existing cached and capped Exa path. Never spend an extra Exa request to register a board. Count skipped employer queries separately from cache hits. Savings depend on how often queries repeat.
+
 ## Dispatch order
 
 | Wave | Owner and write scope | Deliverable | Depends on |
@@ -48,6 +56,7 @@ Example settings are proposed defaults, not active configuration. One shared dai
 start with native records
 if discovery enabled and active targets exist:
   for each distinct approved query:
+    skip employer-specific searches already covered by a successful direct scan
     use fresh cached leads or reserve one request before calling search
     on denial, timeout, rate limit or exhausted budget stop external calls
     reject malformed records, guessed employers and board index pages
@@ -75,6 +84,8 @@ Exercise the same deterministic checks, configured reviewer and owner approval p
 | Scenario | Required observation |
 |---|---|
 | Both flags off, or no targets | No Exa calls. Same native output |
+| Run 1 finds a supported employer through Exa. Run 2 starts after cache expiry with a new job on that board | Exactly one tracked entry, new role found directly, zero repeat employer-specific Exa calls |
+| Board alias, excluded employer, unrelated employer on the same ATS, failed direct scan | No duplicate or excluded entry. Other boards remain eligible. Failed scan permits budgeted fallback |
 | Rust added then disabled | New search appears, then disappears even with a cached result |
 | Native posting and aggregator mirror with tracking parameters | One official job, one draft, provenance retains both origins |
 | Closed, unresolved, contradictory or incomplete listing | No draft from that lead |

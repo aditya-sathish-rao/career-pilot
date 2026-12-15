@@ -261,6 +261,89 @@ test('generic requirement drafts relevant professional evidence without a matchi
   assert.deepEqual(result['evidence-ids'], ['p2'])
 })
 
+test('mandatory requirement with no meaningful terms fails closed', async () => {
+  const emptyVocabularyProfile = structuredClone(profile)
+  emptyVocabularyProfile.skills[0].name = 'Software Engineering'
+  emptyVocabularyProfile.skills[0].keywords = ['Software Engineering']
+  emptyVocabularyProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional pastry baking at a restaurant.'})
+  emptyVocabularyProfile.resumes.backend.push('p2')
+  const generic = {...jobs[1], id:'demo:7', title:'Developer', description:'Requires five years of professional experience.'}
+  const result = await match(emptyVocabularyProfile, generic, async () => ({
+    decision:'draft',
+    reason:'Cites unrelated professional work for a generic requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(result.decision, 'hold')
+  assert.equal(result.reason, 'uncertain-mandatory-requirement')
+})
+
+test('job technology terms drive relevance instead of generic listing prose', async () => {
+  const proseProfile = structuredClone(profile)
+  proseProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional customer communication and documentation skills.'})
+  proseProfile.resumes.backend.push('p2')
+  const infrastructure = {
+    ...jobs[1],
+    id:'demo:8',
+    title:'Infrastructure Engineer',
+    description:'Requires five years of professional Kubernetes. Strong communication and documentation skills.'
+  }
+  const proseOnly = await match(proseProfile, infrastructure, async () => ({
+    decision:'draft',
+    reason:'Cites generic communication and documentation skills.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(proseOnly.decision, 'hold')
+  assert.equal(proseOnly.reason, 'uncertain-mandatory-requirement')
+
+  const kubernetesProfile = structuredClone(profile)
+  kubernetesProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional customer communication and documentation skills.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes operations.'}
+  )
+  kubernetesProfile.resumes.backend.push('p2', 'p3')
+  const proseRejected = await match(kubernetesProfile, infrastructure, async () => ({
+    decision:'draft',
+    reason:'Cites generic prose instead of Kubernetes.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(proseRejected.decision, 'hold')
+  const kubernetesAccepted = await match(kubernetesProfile, infrastructure, async () => ({
+    decision:'draft',
+    reason:'Cites verified professional Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(kubernetesAccepted.decision, 'draft')
+  assert.deepEqual(kubernetesAccepted['evidence-ids'], ['p3'])
+
+  const titleMatched = {
+    ...infrastructure,
+    id:'demo:9',
+    title:'Systems Engineer',
+    description:'Requires five years of professional Kubernetes.'
+  }
+  const rustProfessionalProfile = structuredClone(profile)
+  rustProfessionalProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional Rust services.'})
+  rustProfessionalProfile.resumes.backend.push('p2')
+  const rustOnly = await match(rustProfessionalProfile, titleMatched, async () => ({
+    decision:'draft',
+    reason:'Cites Rust because the title matches the Rust skill.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(rustOnly.decision, 'hold')
+  const kubernetesTitle = await match(kubernetesProfile, titleMatched, async () => ({
+    decision:'draft',
+    reason:'Cites verified professional Kubernetes evidence despite matching skill title.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(kubernetesTitle.decision, 'draft')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

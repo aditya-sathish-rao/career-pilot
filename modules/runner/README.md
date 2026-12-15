@@ -73,8 +73,9 @@ through `kit['pdf-sha256']`.
    pending-owner or reviewed version to `selected`; an approved changed version moves to `held`;
    `applied` never reopens automatically. A changed profile fingerprint re-evaluates affected
    non-terminal jobs through match and draft: pending-owner, reviewed or drafted versions are
-   invalidated to `selected` with a `profile-changed` transition, unrelated jobs keep their
-   history intact, and approved versions are never mutated by profile changes.
+   invalidated to `selected` with a `profile-changed` transition; held and skipped jobs reopen to
+   `found` with a null digest and re-evaluate; rejected history stays closed; approved versions
+   are never mutated by profile changes.
 4. Persist `found`, match, persist `skip`/`hold`/`selected`. Finish the match before drafting.
 5. Draft, read the rendered PDF, validate completeness (known cited evidence, job id, no
    unanswered required question, at least one resume claim), persist immutable artifacts, then
@@ -106,8 +107,11 @@ one hold and one skip; zero judge calls; artifact and digest persistence; duplic
 on rerun; restart recovery after an interrupt following drafting; lock failure and release in
 `finally`; runner-level digest/approval stale rejection and approved distinct from applied;
 changed-artifact and tampered-PDF requeue with successful redraft; changed profile evidence and
-skills re-evaluating pending-owner artifacts while unrelated history and approved versions stay
-intact; opt-in judge pass; revision feedback; revision-limit exhaustion after three attempts;
+skills re-evaluating pending-owner artifacts; profile changes reopening held and skipped jobs to
+`found` and lifting holds or exclusions; rejected history staying closed and approved versions
+staying immutable; legacy or unscanned checkpoint entries with a null profile fingerprint
+remaining readable; opt-in judge pass; revision feedback; revision-limit exhaustion after three
+attempts;
 persisted attempts and feedback across restarts; judge failure holding without manual fallback;
 incomplete kit hold; per-job error isolation with safe reasons; disabled Rust empty plan;
 failed notice retry and receipt dedupe; required pending-notice port; explicit store form;

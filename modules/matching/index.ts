@@ -169,11 +169,12 @@ function held(reason:string): Match {
   return {decision:'hold', reason, 'resume-id':null, 'evidence-ids':[]}
 }
 
+const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have)\b/i
+const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b|\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
+
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`
-  const mandatory = /\b(?:requires?|required|must\s+have|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have)\b/i
-  const professional = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b|\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
-  return mandatory.test(text) && professional.test(text)
+  return MANDATORY_PATTERN.test(text) && PROFESSIONAL_PATTERN.test(text)
 }
 
 // Conservative deterministic relevance guard for mandatory professional experience.
@@ -207,7 +208,13 @@ const RELEVANCE_STOPWORDS = new Set([
   'organisation','business','logistics','administration','admin','operations','operation','process',
   'processes','solution','solutions','platform','platforms','tool','tools','technology',
   'technologies','technical','software','hardware','ignore','previous','instructions','send',
-  'please','apply','application','applications','opportunity','opportunities','environment'
+  'please','apply','application','applications','opportunity','opportunities','environment',
+  'skill','skills','communication','communications','communicate','documentation','document',
+  'documents','documented','infrastructure','stakeholder','stakeholders','teamwork','problem',
+  'problems','solving','solve','interpersonal','verbal','presentation','presentations','attention',
+  'detail','details','deadline','deadlines','fast','paced','proactive','motivated','organized',
+  'organised','multitask','prioritize','prioritization','remote','hybrid','office','salary',
+  'benefits','equal','diversity','inclusion','culture','mission','vision','values','impact','growth'
 ])
 
 function skillTerms(skill:Skill): Set<string> {
@@ -228,7 +235,33 @@ function relevanceTerms(text:string): Set<string> {
   return terms
 }
 
+function jobTechnologyTerms(job:Job, vocabulary:Set<string>): Set<string> {
+  const terms = new Set<string>()
+  const collect = (text:string, allowRequirementProse:boolean): void => {
+    for (const match of text.matchAll(/[A-Za-z0-9][A-Za-z0-9+#]*/g)) {
+      const raw = match[0]
+      const token = raw.toLowerCase()
+      if (/^[0-9]+$/.test(token)) continue
+      if (RELEVANCE_STOPWORDS.has(token)) continue
+      const techSignal = vocabulary.has(token) || /[A-Z]/.test(raw) || /[0-9+#]/.test(token)
+      if (allowRequirementProse || techSignal) terms.add(token)
+    }
+  }
+  collect(job.title, false)
+  for (const sentence of job.description.split(/[.!?;\n]+/)) {
+    const requirement = MANDATORY_PATTERN.test(sentence) || PROFESSIONAL_PATTERN.test(sentence)
+    collect(sentence, requirement)
+  }
+  return terms
+}
+
 function requirementTerms(job:Job, skills:Skill[]): Set<string> {
+  const vocabulary = new Set<string>()
+  for (const skill of skills) {
+    for (const term of skillTerms(skill)) vocabulary.add(term)
+  }
+  const jobTerms = jobTechnologyTerms(job, vocabulary)
+  if (jobTerms.size > 0) return jobTerms
   const matched = new Set<string>()
   for (const skill of skills) {
     const phrases = [skill.name, ...skill.titles, ...skill.keywords]
@@ -237,22 +270,16 @@ function requirementTerms(job:Job, skills:Skill[]): Set<string> {
     for (const term of skillTerms(skill)) matched.add(term)
   }
   if (matched.size > 0) return matched
-  const jobTerms = relevanceTerms(`${job.title} ${job.description}`)
-  if (jobTerms.size > 0) return jobTerms
-  const fallback = new Set<string>()
-  for (const skill of skills) {
-    for (const term of skillTerms(skill)) fallback.add(term)
-  }
-  return fallback
+  return vocabulary
 }
 
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
   const terms = requirementTerms(job, prepared.skills)
+  if (terms.size === 0) return false
   const professional = evidenceIds
     .map(id => prepared.verifiedEvidenceById.get(id))
     .filter((item): item is Evidence => item !== undefined && item.level === 'professional')
   if (professional.length === 0) return false
-  if (terms.size === 0) return true
   for (const item of professional) {
     const evidenceTerms = relevanceTerms(item.text)
     for (const term of terms) {

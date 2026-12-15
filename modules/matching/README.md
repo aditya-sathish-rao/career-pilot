@@ -15,12 +15,13 @@ It returns `hold` for malformed output, invented or ineligible resume and eviden
 outside the chosen resume, or a mandatory professional-experience requirement that cited evidence
 does not support. Project and learning evidence never satisfy a mandatory professional
 requirement. Professional evidence must also be relevant: a deterministic conservative check
-compares meaningful technology terms from enabled skills matched to the job, falling back to
-distinctive job terms and then enabled skill terms for a generic requirement, against the cited
-professional evidence text. Skill titles, generic role nouns, requirement wording, numbers,
-common verbs and generic business or boilerplate terms do not count as relevance. Uncertain
-relevance holds with `uncertain-mandatory-requirement`; relevant professional evidence still
-allows `draft`. Operational model errors other than invalid output propagate with a short `code`.
+extracts technology terms from the job title and mandatory requirement clauses, then falls back
+to enabled-skill terms matched to the job and then all enabled-skill terms only when the listing
+names no meaningful technology term. Generic listing prose, skill titles, generic role nouns,
+requirement wording, numbers, common verbs and soft-skill or boilerplate terms do not count as
+relevance. If no meaningful requirement terms can be established, the requirement holds closed
+with `uncertain-mandatory-requirement`; relevant professional evidence still allows `draft`.
+Operational model errors other than invalid output propagate with a short `code`.
 
 ## Local model
 
@@ -46,5 +47,7 @@ Development tests inject fake fetch transports only.
 
 Matching tests include the regressions where unrelated professional work, including systems
 administration and generic project, team, customer, product or data boilerplate, must hold for a
-mandatory professional Rust requirement, while relevant professional Rust evidence drafts and
-still supports a generic requirement whose title does not repeat an enabled skill title.
+mandatory professional Rust requirement; generic communication and documentation prose must not
+satisfy a Kubernetes requirement while verified professional Kubernetes evidence does; an empty
+skill vocabulary fails closed; and relevant professional Rust evidence still supports a generic
+requirement whose title does not repeat an enabled skill title.

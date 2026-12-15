@@ -289,7 +289,11 @@ const parseCheckpoint = (input: unknown): Checkpoint => {
     if (typeof raw['job-id'] !== 'string' || raw['job-id'].length === 0 || seen.has(raw['job-id'])) fail('runner-corrupt')
     if (typeof raw['job-fingerprint'] !== 'string' || !DIGEST_RE.test(raw['job-fingerprint'])) fail('runner-corrupt')
     const profileFingerprintRaw = raw['profile-fingerprint']
-    if (profileFingerprintRaw !== undefined && (typeof profileFingerprintRaw !== 'string' || !DIGEST_RE.test(profileFingerprintRaw))) {
+    if (
+      profileFingerprintRaw !== undefined &&
+      profileFingerprintRaw !== null &&
+      (typeof profileFingerprintRaw !== 'string' || !DIGEST_RE.test(profileFingerprintRaw))
+    ) {
       fail('runner-corrupt')
     }
     if (raw.stage !== null && (typeof raw.stage !== 'string' || !STATES.has(raw.stage))) fail('runner-corrupt')
@@ -303,7 +307,7 @@ const parseCheckpoint = (input: unknown): Checkpoint => {
     jobs.push({
       'job-id': raw['job-id'],
       'job-fingerprint': raw['job-fingerprint'],
-      'profile-fingerprint': profileFingerprintRaw === undefined ? null : profileFingerprintRaw,
+      'profile-fingerprint': typeof profileFingerprintRaw === 'string' ? profileFingerprintRaw : null,
       stage: raw.stage as State | null,
       digest: raw.digest as string | null,
       attempt: raw.attempt,
@@ -1050,6 +1054,17 @@ export async function run(
           entry['last-error'] = null
           entry['profile-fingerprint'] = profileFingerprint
           await saveEntry()
+        } else if (latest && (latest.to === 'held' || latest.to === 'skipped')) {
+          const event = await appendEvent(job.id, latest.to, 'found', null, 'profile-changed')
+          entry.stage = 'found'
+          entry.digest = null
+          entry.match = null
+          entry.attempt = 0
+          entry.feedback = []
+          entry['last-error'] = null
+          entry['profile-fingerprint'] = profileFingerprint
+          await saveEntry()
+          latest = event
         } else {
           if (!latest) {
             entry.stage = null

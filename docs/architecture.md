@@ -35,7 +35,7 @@ Use stable provider and posting IDs. For missing IDs hash the canonical posting 
 
 Default to manual review. Complete drafts enter pending-owner with no judge verdict. Never switch modes automatically on a GPT failure. Bind the review mode into policy-version. Only the owner can approve, reject or confirm applied. A notification, GPT pass or agent changing a Kanban card cannot authorize submission. Recompute the digest before approval. On any change invalidate the review and requeue. Never mutate an approved version. A timeout after manual submission requires checking the employer confirmation before updating the tracker.
 
-I computes SHA-256 of UTF-8 JSON with recursively sorted object keys and preserved array order over {version:1,job,kit,evidence,policy-version}. Bind the exact rendered PDF bytes via pdf-sha256. Include all answers and final text. Store digest alongside GPT results locally, never trust a hash supplied by a model. Profile changes re-evaluate affected matches. Unrelated history remains intact.
+I computes SHA-256 of UTF-8 JSON with recursively sorted object keys and preserved array order over {version:1,job,kit,evidence,policy-version}. Bind the exact rendered PDF bytes via pdf-sha256. Include all answers and final text. Store digest alongside GPT results locally, never trust a hash supplied by a model. Profile changes re-evaluate affected matches. Wave 2 exception: the runner uses one whole-profile fingerprint, so any profile change re-evaluates scanned jobs and unrelated history does not remain intact; per-job dependency scoping is deferred to wave 3 as backlog task `wave3-profile-fingerprint`.
 
 ## Trust boundaries and operating limits
 

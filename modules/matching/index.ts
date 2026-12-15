@@ -243,48 +243,48 @@ function relevanceTerms(text:string): Set<string> {
 
 const YEAR_REQUIREMENT_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
 
-function jobTechnologyTerms(job:Job): Set<string> {
-  const terms = new Set<string>()
+function jobTechnologyTerms(job:Job): Set<string>[] {
+  const sets: Set<string>[] = []
   for (const sentence of job.description.split(/[.!?;\n]+/)) {
-    const qualificationSentence = QUALIFICATION_PATTERN.test(sentence) || YEAR_REQUIREMENT_PATTERN.test(sentence)
-    const mandatorySentence = MANDATORY_PATTERN.test(sentence)
-    if (!qualificationSentence && !mandatorySentence) continue
-    const text = mandatorySentence ? sentence.replace(YEAR_REQUIREMENT_PATTERN, ' ') : sentence
+    if (!PROFESSIONAL_PATTERN.test(sentence) && !YEAR_REQUIREMENT_PATTERN.test(sentence)) continue
+    const terms = new Set<string>()
+    const text = sentence.replace(YEAR_REQUIREMENT_PATTERN, ' ')
     for (const token of text.toLowerCase().match(/[a-z][a-z0-9+#]*/g) ?? []) {
       if (/^[a-z]\+$/.test(token)) continue
       if (RELEVANCE_STOPWORDS.has(token)) continue
       terms.add(token)
     }
+    sets.push(terms)
   }
-  return terms
+  return sets
 }
 
-function requirementTerms(job:Job, skills:Skill[]): Set<string> {
+function requirementTerms(job:Job, skills:Skill[]): Set<string>[] {
   const vocabulary = new Set<string>()
   for (const skill of skills) {
     for (const term of skillTerms(skill)) vocabulary.add(term)
   }
-  const terms = new Set<string>()
-  for (const term of jobTechnologyTerms(job)) {
-    if (vocabulary.has(term)) terms.add(term)
-  }
-  return terms
+  return jobTechnologyTerms(job).map(sentenceTerms => {
+    const terms = new Set<string>()
+    for (const term of sentenceTerms) {
+      if (vocabulary.has(term)) terms.add(term)
+    }
+    return terms
+  })
 }
 
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
-  const terms = requirementTerms(job, prepared.skills)
-  if (terms.size === 0) return false
+  const termSets = requirementTerms(job, prepared.skills)
+  if (termSets.length === 0 || termSets.some(terms => terms.size === 0)) return false
   const professional = evidenceIds
     .map(id => prepared.verifiedEvidenceById.get(id))
     .filter((item): item is Evidence => item !== undefined && item.level === 'professional')
   if (professional.length === 0) return false
+  const evidenceTerms = new Set<string>()
   for (const item of professional) {
-    const evidenceTerms = relevanceTerms(item.text)
-    for (const term of terms) {
-      if (evidenceTerms.has(term)) return true
-    }
+    for (const term of relevanceTerms(item.text)) evidenceTerms.add(term)
   }
-  return false
+  return termSets.every(terms => [...terms].some(term => evidenceTerms.has(term)))
 }
 
 function matchSchema(): Record<string, unknown> {

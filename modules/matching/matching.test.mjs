@@ -576,6 +576,39 @@ test('generic job titles do not satisfy technology requirements', async () => {
   assert.equal(kubernetes.decision, 'draft')
 })
 
+test('non-professional requirement sentences do not satisfy a professional requirement', async () => {
+  const crossProfile = structuredClone(profile)
+  crossProfile.skills.push({
+    name:'Kubernetes', enabled:true, titles:['Kubernetes Engineer'], keywords:['Kubernetes'],
+    'evidence-ids':['p3'], 'resume-id':'backend'
+  })
+  crossProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services.'}
+  )
+  crossProfile.resumes.backend.push('p2', 'p3')
+  const crossJob = {
+    ...jobs[1], id:'demo:22', title:'Software Engineer',
+    description:'Requires five years of professional experience with Kubernetes. Requires experience with Rust and Tokio.'
+  }
+  const rustOnly = await match(crossProfile, crossJob, async () => ({
+    decision:'draft',
+    reason:'Cites Rust from the second sentence for a Kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(rustOnly.decision, 'hold')
+  assert.equal(rustOnly.reason, 'uncertain-mandatory-requirement')
+  const kubernetes = await match(crossProfile, crossJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Kubernetes evidence for the professional requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(kubernetes.decision, 'draft')
+  assert.deepEqual(kubernetes['evidence-ids'], ['p3'])
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

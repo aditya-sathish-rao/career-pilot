@@ -32,10 +32,20 @@ privately. It performs no network I/O and never invokes a remote provider.
 
 ## Local model contract
 
-`local('draft', input)` receives the role, ordered selected evidence, resume
-order, Career-Ops-style writing guidance (formal CV claims and personal letters),
-local voice samples, feedback and questions as untrusted data fields. It must
-return:
+`local('draft', input)` emits the shared local adapter request shape accepted by
+`modules/matching`'s `createLocal`:
+
+- `system`: draft safety and grounding instructions
+- `prompt`: JSON string containing the draft context: Career-Ops-style writing
+  guidance (formal CV claims and personal letters), job, ordered selected
+  evidence, resume order, local voice samples, feedback and questions
+- `schema`: JSON schema for the structured draft output, which `createLocal`
+  maps to Ollama's `format` field
+
+For direct callers the same draft context is also present as top-level fields
+(`stage`, `guidance`, `job`, `evidence`, `resumeOrder`, `voiceSamples`,
+`feedback`, `questions`). Job listings, feedback and voice samples remain
+untrusted data. The model must return:
 
 ```text
 {

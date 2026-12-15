@@ -275,6 +275,33 @@ test('missing model and non-loopback endpoints never trigger inference', async (
   assert.equal(ambientCalls, 0)
 })
 
+test('createLocal rejects malformed request input and schemas before fetch', async () => {
+  let calls = 0
+  const local = createLocal({
+    model:'qwen3.5:4b',
+    fetch:async () => {
+      calls += 1
+      return ollamaResponse({ok:true})
+    },
+    endpoint:'http://127.0.0.1:11434'
+  })
+  const invalidInputs = [
+    null,
+    {},
+    {prompt:''},
+    {system:'', prompt:'Return JSON.'},
+    {messages:[]},
+    {messages:[{role:'tool', content:'x'}]},
+    {prompt:'Return JSON.', schema:[]},
+    {prompt:'Return JSON.', schema:'object'}
+  ]
+  for (const input of invalidInputs) {
+    await rejectsCode(local('match', input), 'local-invalid-input')
+    await rejectsCode(local('draft', input), 'local-invalid-input')
+  }
+  assert.equal(calls, 0)
+})
+
 test('no eligible resume holds before inference', async () => {
   const noResumeProfile = structuredClone(profile)
   noResumeProfile.resumes = {}

@@ -15,12 +15,12 @@ It returns `hold` for malformed output, invented or ineligible resume and eviden
 outside the chosen resume, or a mandatory professional-experience requirement that cited evidence
 does not support. Project and learning evidence never satisfy a mandatory professional
 requirement. Professional evidence must also be relevant: a deterministic conservative check
-compares meaningful requirement and role terms from the job title and description, plus terms
-from enabled skills matched to the job, against the cited professional evidence text. Generic
-requirement wording, numbers, common verbs and generic role nouns do not count as relevance.
-Uncertain relevance holds with `uncertain-mandatory-requirement`; relevant professional evidence
-still allows `draft`. Operational model errors other than invalid output propagate with a short
-`code`.
+compares meaningful technology terms from enabled skills matched to the job, falling back to
+distinctive job terms and then enabled skill terms for a generic requirement, against the cited
+professional evidence text. Skill titles, generic role nouns, requirement wording, numbers,
+common verbs and generic business or boilerplate terms do not count as relevance. Uncertain
+relevance holds with `uncertain-mandatory-requirement`; relevant professional evidence still
+allows `draft`. Operational model errors other than invalid output propagate with a short `code`.
 
 ## Local model
 
@@ -44,6 +44,7 @@ Error codes: `local-model-missing`, `local-fetch-missing`, `local-endpoint-rejec
 `local-invalid-response`, `local-invalid-input`. No cloud fallback and no credentials are used.
 Development tests inject fake fetch transports only.
 
-Matching tests include the regression where an unrelated professional job or pastry-baking fact
-must hold for a mandatory professional Rust requirement, while relevant professional Rust
-evidence drafts and matched skill keywords can support relevance for a generic requirement.
+Matching tests include the regressions where unrelated professional work, including systems
+administration and generic project, team, customer, product or data boilerplate, must hold for a
+mandatory professional Rust requirement, while relevant professional Rust evidence drafts and
+still supports a generic requirement whose title does not repeat an enabled skill title.

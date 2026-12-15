@@ -23,8 +23,9 @@ stays disabled and no credentials or benchmark dataset are required.
 The demo prints inspectable artifact paths, kit content, digests, history states and notices.
 It asserts one notice, one hold and one skip, duplicate prevention on a rerun, restart recovery
 after an interrupted drafting stage, stale approval rejection when an artifact changes,
-disabled Rust excluding its targets, and approved remaining distinct from applied. Actual
-observed output and storage details are in
+disabled Rust excluding its targets, approved remaining distinct from applied, opt-in fake judge
+revision-limit exhaustion, and interrupted mid-revision restart persistence of attempts.
+Actual observed output and storage details are in
 [modules/runner/README.md](modules/runner/README.md).
 
 ## Local preview

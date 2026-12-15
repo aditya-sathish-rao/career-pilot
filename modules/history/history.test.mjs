@@ -703,3 +703,27 @@ test('an existing writer lock times out without mutating history and lock is cle
     assert.deepEqual(await readdir(join(root, 'locks')), [])
   })
 })
+
+test('writeApplicationVersion quarantines mismatched existing content at the same digest path', async () => {
+  await withRoot(async root => {
+    const artifactsRoot = artifactsFor(root)
+    const pdf = Buffer.from('%PDF-1.4 synthetic immutable version quarantine test')
+    const version = await writeVersion(artifactsRoot, pdf, 'demo:1')
+    const recordPath = join(version.directory, 'application.json')
+    const pdfPath = join(version.directory, 'kit.pdf')
+
+    await writeFile(recordPath, '{broken artifact json')
+    const repairedRecord = await writeApplicationVersion(artifactsRoot, makeRecord(pdf), pdf)
+    assert.equal(repairedRecord.digest, version.digest)
+    assert.equal(await readFile(recordPath, 'utf8'), JSON.stringify(makeRecord(pdf), null, 2) + '\n')
+
+    await writeFile(pdfPath, Buffer.from('%PDF-1.4 tampered bytes for quarantine'))
+    const repairedPdf = await writeApplicationVersion(artifactsRoot, makeRecord(pdf), pdf)
+    assert.equal(repairedPdf.digest, version.digest)
+    assert.deepEqual(await readFile(pdfPath), pdf)
+    const readBack = await readApplicationVersion(artifactsRoot, 'demo:1', version.digest)
+    assert.equal(readBack.digest, version.digest)
+    const parentEntries = await readdir(join(artifactsRoot, hash('demo:1')))
+    assert.equal(parentEntries.filter(name => name.startsWith('.corrupt-')).length, 2)
+  })
+})

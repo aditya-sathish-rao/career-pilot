@@ -38,7 +38,7 @@ export type RunnerPorts = {
   notify: (jobId: string, digest: string) => Promise<void>
   append: (event: Event) => Promise<void>
   latest: (jobId: string) => Promise<Event | null>
-  pendingNotices?: (jobId: string) => Promise<PendingNotice[]>
+  pendingNotices: (jobId: string) => Promise<PendingNotice[]>
 }
 
 export type RunnerErrorCode =
@@ -100,6 +100,7 @@ type StoredMatch = {
 type CheckpointJob = {
   'job-id': string
   'job-fingerprint': string
+  'profile-fingerprint': string | null
   stage: State | null
   digest: string | null
   attempt: number
@@ -144,7 +145,9 @@ const CHECKPOINT_JOB_KEYS = [
   'match',
   'last-error',
   'notice-error',
+  'profile-fingerprint',
 ]
+const CHECKPOINT_JOB_REQUIRED_KEYS = CHECKPOINT_JOB_KEYS.filter(key => key !== 'profile-fingerprint')
 const MATCH_KEYS = ['decision', 'reason', 'resume-id', 'evidence-ids']
 const KIT_KEYS = ['job-id', 'resume', 'letter', 'answers', 'pdf-sha256']
 const CLAIM_KEYS = ['text', 'evidence-ids']
@@ -178,18 +181,11 @@ const codeOf = (error: unknown, fallback: string): string => {
 }
 
 const parseStore = (input: unknown): RunnerStore => {
-  if (typeof input === 'string') {
-    if (input.length === 0 || !isAbsolute(input)) fail('invalid-store')
-    return { root: input, artifactsRoot: join(input, 'artifacts') }
-  }
   if (!isRecord(input)) fail('invalid-store')
   const root = input.root
+  const artifactsRoot = input.artifactsRoot
   if (typeof root !== 'string' || root.length === 0 || !isAbsolute(root)) fail('invalid-store')
-  const artifactsInput = input.artifactsRoot
-  let artifactsRoot: string
-  if (artifactsInput === undefined) artifactsRoot = join(root, 'artifacts')
-  else if (typeof artifactsInput === 'string' && artifactsInput.length > 0 && isAbsolute(artifactsInput)) artifactsRoot = artifactsInput
-  else return fail('invalid-store')
+  if (typeof artifactsRoot !== 'string' || artifactsRoot.length === 0 || !isAbsolute(artifactsRoot)) fail('invalid-store')
   return { root, artifactsRoot }
 }
 
@@ -213,11 +209,10 @@ const clockIso = (clock: RunnerClock): string => {
 
 const validatePorts = (ports: unknown, mode: Mode): RunnerPorts => {
   if (!isRecord(ports)) fail('invalid-ports')
-  for (const key of ['compile', 'scan', 'match', 'draft', 'notify', 'append', 'latest']) {
+  for (const key of ['compile', 'scan', 'match', 'draft', 'notify', 'append', 'latest', 'pendingNotices']) {
     if (typeof ports[key] !== 'function') fail('invalid-ports')
   }
   if (mode === 'judge' && typeof ports.judge !== 'function') fail('invalid-ports')
-  if (ports.pendingNotices !== undefined && typeof ports.pendingNotices !== 'function') fail('invalid-ports')
   return ports as unknown as RunnerPorts
 }
 
@@ -249,9 +244,10 @@ const jobCopy = (job: Job): Job => ({
 const jobFingerprint = (job: Job): string =>
   sha256Hex(Buffer.from(canonicalJson(jobCopy(job)), 'utf8'))
 
-const blankEntry = (jobId: string, fingerprint: string): CheckpointJob => ({
+const blankEntry = (jobId: string, fingerprint: string, profileFingerprint: string): CheckpointJob => ({
   'job-id': jobId,
   'job-fingerprint': fingerprint,
+  'profile-fingerprint': profileFingerprint,
   stage: null,
   digest: null,
   attempt: 0,
@@ -284,9 +280,18 @@ const parseCheckpoint = (input: unknown): Checkpoint => {
   const jobs: CheckpointJob[] = []
   const seen = new Set<string>()
   for (const raw of input.jobs) {
-    if (!isRecord(raw) || !hasExactKeys(raw, CHECKPOINT_JOB_KEYS)) fail('runner-corrupt')
+    if (!isRecord(raw)) fail('runner-corrupt')
+    const rawKeys = Object.keys(raw)
+    if (rawKeys.some(key => !CHECKPOINT_JOB_KEYS.includes(key))) fail('runner-corrupt')
+    for (const key of CHECKPOINT_JOB_REQUIRED_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(raw, key)) fail('runner-corrupt')
+    }
     if (typeof raw['job-id'] !== 'string' || raw['job-id'].length === 0 || seen.has(raw['job-id'])) fail('runner-corrupt')
     if (typeof raw['job-fingerprint'] !== 'string' || !DIGEST_RE.test(raw['job-fingerprint'])) fail('runner-corrupt')
+    const profileFingerprintRaw = raw['profile-fingerprint']
+    if (profileFingerprintRaw !== undefined && (typeof profileFingerprintRaw !== 'string' || !DIGEST_RE.test(profileFingerprintRaw))) {
+      fail('runner-corrupt')
+    }
     if (raw.stage !== null && (typeof raw.stage !== 'string' || !STATES.has(raw.stage))) fail('runner-corrupt')
     if (raw.digest !== null && (typeof raw.digest !== 'string' || !DIGEST_RE.test(raw.digest))) fail('runner-corrupt')
     if (typeof raw.attempt !== 'number' || !Number.isInteger(raw.attempt) || raw.attempt < 0 || raw.attempt > 2) fail('runner-corrupt')
@@ -298,6 +303,7 @@ const parseCheckpoint = (input: unknown): Checkpoint => {
     jobs.push({
       'job-id': raw['job-id'],
       'job-fingerprint': raw['job-fingerprint'],
+      'profile-fingerprint': profileFingerprintRaw === undefined ? null : profileFingerprintRaw,
       stage: raw.stage as State | null,
       digest: raw.digest as string | null,
       attempt: raw.attempt,
@@ -559,32 +565,18 @@ export async function run(
     }
 
     const pendingNoticeFor = async (jobId: string): Promise<PendingNotice | null> => {
-      if (typeof ports.pendingNotices === 'function') {
-        const notices = await ports.pendingNotices(jobId)
-        if (!Array.isArray(notices)) return null
-        for (let index = notices.length - 1; index >= 0; index -= 1) {
-          const notice = notices[index]
-          if (!isRecord(notice)) continue
-          const digest = notice.digest
-          const queuedAt = notice['queued-at']
-          if (typeof digest === 'string' && DIGEST_RE.test(digest) && typeof queuedAt === 'string') {
-            return { digest, 'queued-at': queuedAt }
-          }
+      const notices = await ports.pendingNotices(jobId)
+      if (!Array.isArray(notices)) return null
+      for (let index = notices.length - 1; index >= 0; index -= 1) {
+        const notice = notices[index]
+        if (!isRecord(notice)) continue
+        const digest = notice.digest
+        const queuedAt = notice['queued-at']
+        if (typeof digest === 'string' && DIGEST_RE.test(digest) && typeof queuedAt === 'string') {
+          return { digest, 'queued-at': queuedAt }
         }
-        return null
-      }
-      const latest = await ports.latest(jobId)
-      if (!latest) return null
-      if ((latest.to === 'pending-owner' || latest.to === 'reviewed') && typeof latest.digest === 'string') {
-        return { digest: latest.digest, 'queued-at': latest.at }
       }
       return null
-    }
-
-    const pending = new Map<string, PendingNotice>()
-    for (const jobId of knownIds) {
-      const notice = await pendingNoticeFor(jobId)
-      if (notice) pending.set(jobId, notice)
     }
 
     const policyVersion = mode === 'manual' ? POLICY_VERSION_MANUAL : POLICY_VERSION_JUDGE
@@ -610,6 +602,15 @@ export async function run(
       }
     }
 
+    const invalidationDigest = (jobId: string, currentDigest: string | null, basis: string): string => {
+      const seed = basis + '\u0000' + jobId + '\u0000' + (typeof currentDigest === 'string' ? currentDigest : '')
+      const marker = sha256Hex(Buffer.from(seed, 'utf8'))
+      if (typeof currentDigest === 'string' && marker === currentDigest) {
+        return sha256Hex(Buffer.from(marker + '\u0000', 'utf8'))
+      }
+      return marker
+    }
+
     const changedDigestForJob = async (job: Job, currentDigest: string | null): Promise<string> => {
       if (typeof currentDigest === 'string' && DIGEST_RE.test(currentDigest)) {
         try {
@@ -627,6 +628,7 @@ export async function run(
     }
 
     let jobSummaries: RunnerJobSummary[] = []
+    let profileFingerprint = ''
 
     const summaryFor = (
       job: Job,
@@ -945,13 +947,15 @@ export async function run(
       const fingerprint = jobFingerprint(job)
       let entry = findEntry(job.id)
       if (!entry) {
-        entry = blankEntry(job.id, fingerprint)
+        entry = blankEntry(job.id, fingerprint, profileFingerprint)
         addEntry(entry)
       }
       const previousFingerprint = entry['job-fingerprint']
       const jobChanged = previousFingerprint !== fingerprint
+      const profileChanged = !jobChanged && entry['profile-fingerprint'] !== profileFingerprint
       if (jobChanged) {
         entry['job-fingerprint'] = fingerprint
+        entry['profile-fingerprint'] = profileFingerprint
         entry.match = null
         entry.attempt = 0
         entry.feedback = []
@@ -964,12 +968,14 @@ export async function run(
       if (latest && latest.to === 'applied') {
         entry.stage = 'applied'
         entry.digest = latest.digest
+        entry['profile-fingerprint'] = profileFingerprint
         await saveEntry()
         return summaryFor(job, 'finished', 'applied', latest.digest, 'finished-version')
       }
       if (latest && latest.to === 'rejected') {
         entry.stage = 'rejected'
         entry.digest = latest.digest
+        entry['profile-fingerprint'] = profileFingerprint
         await saveEntry()
         return summaryFor(job, 'finished', 'rejected', latest.digest, 'finished-version')
       }
@@ -1009,6 +1015,52 @@ export async function run(
           entry.feedback = []
           await saveEntry()
           return summaryFor(job, 'requeued', 'selected', latest.digest, 'changed-version')
+        }
+      }
+
+      if (profileChanged) {
+        if (latest && (latest.to === 'pending-owner' || latest.to === 'reviewed')) {
+          const changed = invalidationDigest(job.id, latest.digest, 'profile-changed:' + profileFingerprint)
+          const event = await appendEvent(job.id, latest.to, 'selected', changed, 'profile-changed')
+          entry.stage = 'selected'
+          entry.digest = null
+          entry.match = null
+          entry.attempt = 0
+          entry.feedback = []
+          entry['last-error'] = null
+          entry['profile-fingerprint'] = profileFingerprint
+          await saveEntry()
+          latest = event
+        } else if (latest && latest.to === 'drafted') {
+          const event = await appendEvent(job.id, 'drafted', 'selected', latest.digest, 'profile-changed')
+          entry.stage = 'selected'
+          entry.digest = null
+          entry.match = null
+          entry.attempt = 0
+          entry.feedback = []
+          entry['last-error'] = null
+          entry['profile-fingerprint'] = profileFingerprint
+          await saveEntry()
+          latest = event
+        } else if (latest && (latest.to === 'selected' || latest.to === 'found')) {
+          entry.stage = latest.to
+          entry.match = null
+          entry.attempt = 0
+          entry.feedback = []
+          entry['last-error'] = null
+          entry['profile-fingerprint'] = profileFingerprint
+          await saveEntry()
+        } else {
+          if (!latest) {
+            entry.stage = null
+            entry.digest = null
+            entry.match = null
+            entry.attempt = 0
+            entry.feedback = []
+            entry['last-error'] = null
+          }
+          entry['profile-fingerprint'] = profileFingerprint
+          await saveEntry()
         }
       }
 
@@ -1114,6 +1166,13 @@ export async function run(
     }
 
     const plan: Plan = ports.compile(profile)
+    profileFingerprint = sha256Hex(Buffer.from(canonicalJson({
+      skills: profile.skills,
+      evidence: profile.evidence,
+      resumes: profile.resumes,
+      'excluded-companies': profile['excluded-companies'],
+      'excluded-titles': profile['excluded-titles'],
+    }), 'utf8'))
     const scanned = await ports.scan(plan)
     if (!Array.isArray(scanned)) fail('invalid-scan')
     const jobs = scanned.map(parseJob)
@@ -1128,11 +1187,7 @@ export async function run(
     const noticeSummaries: RunnerNoticeSummary[] = []
     for (const jobId of knownIds) {
       const notice = await pendingNoticeFor(jobId)
-      if (!notice) {
-        pending.delete(jobId)
-        continue
-      }
-      pending.set(jobId, notice)
+      if (!notice) continue
       const key = receiptKey(jobId, notice.digest)
       const receiptPath = join(receiptsRoot, key + '.json')
       let alreadyDelivered = false

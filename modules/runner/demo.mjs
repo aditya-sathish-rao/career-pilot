@@ -263,7 +263,71 @@ assert.equal(appliedEvent.to, 'applied')
 assert.equal((await main.history.latest('demo:1')).to, 'applied')
 console.log('owner confirmed applied: ' + appliedEvent.from + ' -> ' + appliedEvent.to)
 
-section('5. Disabled Rust excludes its targets')
+section('5. Opt-in judge revision limit exhaustion (fake judge, zero network)')
+const reviseRemote = async task => {
+  if (task !== 'judge') throw Object.assign(new Error('unsupported-task'), { code: 'unsupported-task' })
+  return {
+    verdict: 'revise',
+    accuracy: 'pass',
+    relevance: 'revise',
+    voice: 'pass',
+    completeness: 'pass',
+    issues: ['Tie the letter to the role.'],
+    unsupported: [],
+  }
+}
+const revisionLimit = await makeScenario('revision-limit')
+const revisionResult = await run(revisionLimit.profile, revisionLimit.ports, revisionLimit.local, reviseRemote, revisionLimit.store, revisionLimit.clock)
+printSummary(revisionResult)
+assert.equal(revisionLimit.counts.draft, 3)
+assert.equal(revisionLimit.counts.judge, 3)
+assert.equal(revisionLimit.counts.transport, 0)
+assert.equal(revisionResult.notices.length, 0)
+assert.equal((await revisionLimit.history.latest('demo:1')).to, 'held')
+assert.equal((await revisionLimit.history.latest('demo:1')).reason, 'revision-limit-exhausted')
+assert.deepEqual(revisionLimit.draftFeedback, [[], ['Tie the letter to the role.'], ['Tie the letter to the role.']])
+assert.deepEqual(await revisionLimit.history.pendingNotices('demo:1'), [])
+console.log('revision attempts exhausted: ' + revisionResult.jobs.find(job => job['job-id'] === 'demo:1').reason + ' | draft calls=' + revisionLimit.counts.draft + ' | judge calls=' + revisionLimit.counts.judge + ' | transport calls=' + revisionLimit.counts.transport)
+console.log('temporary storage kept for inspection: ' + revisionLimit.base)
+
+section('6. Restart mid-revision persists attempts and feedback')
+const restartRevision = await makeScenario('restart-revision')
+let interruptedRevision = false
+const interruptRevisionPorts = {
+  ...restartRevision.ports,
+  append: async event => {
+    await restartRevision.ports.append(event)
+    if (!interruptedRevision && event['job-id'] === 'demo:1' && event.from === 'drafted' && event.to === 'selected') {
+      interruptedRevision = true
+      throw new Error('simulated interruption after first revision')
+    }
+  },
+}
+await assert.rejects(
+  run(restartRevision.profile, interruptRevisionPorts, restartRevision.local, reviseRemote, restartRevision.store, restartRevision.clock),
+  /simulated interruption after first revision/,
+)
+assert.equal(interruptedRevision, true)
+assert.equal((await restartRevision.history.latest('demo:1')).to, 'selected')
+assert.equal(restartRevision.counts.draft, 1)
+assert.equal(restartRevision.counts.judge, 1)
+const revisionCheckpoint = JSON.parse(await readFile(join(restartRevision.stateRoot, 'checkpoint.json'), 'utf8'))
+const revisionEntry = revisionCheckpoint.jobs.find(entry => entry['job-id'] === 'demo:1')
+assert.equal(revisionEntry.attempt, 1)
+assert.deepEqual(revisionEntry.feedback, ['Tie the letter to the role.'])
+console.log('after revision interrupt: state=selected | attempt=' + revisionEntry.attempt + ' | feedback=' + JSON.stringify(revisionEntry.feedback))
+const restartRevisionResult = await run(restartRevision.profile, restartRevision.ports, restartRevision.local, reviseRemote, restartRevision.store, restartRevision.clock)
+printSummary(restartRevisionResult)
+assert.equal(restartRevision.counts.draft, 3)
+assert.equal(restartRevision.counts.judge, 3)
+assert.equal(restartRevision.counts.transport, 0)
+assert.deepEqual(restartRevision.draftFeedback, [[], ['Tie the letter to the role.'], ['Tie the letter to the role.']])
+assert.equal((await restartRevision.history.latest('demo:1')).to, 'held')
+assert.equal((await restartRevision.history.latest('demo:1')).reason, 'revision-limit-exhausted')
+console.log('after revision restart: state=held | reason=revision-limit-exhausted | draft calls=' + restartRevision.counts.draft + ' | judge calls=' + restartRevision.counts.judge)
+console.log('temporary storage kept for inspection: ' + restartRevision.base)
+
+section('7. Disabled Rust excludes its targets')
 const disabledProfile = structuredClone(fixture.profile)
 disabledProfile.skills[0].enabled = false
 const disabled = await makeScenario('disabled', { profile: disabledProfile })
@@ -278,4 +342,4 @@ assert.equal(disabled.counts.transport, 0)
 console.log('plan: ' + JSON.stringify(disabledResult.plan) + ' | jobs=0 | match=0 draft=0 judge=0 notify=0')
 console.log('temporary storage kept for inspection: ' + disabled.base)
 
-console.log('\nDEMO OK: manual review default, zero judge calls, one notice, one hold, one skip, duplicate prevention, restart recovery, stale rejection and disabled targets verified.')
+console.log('\nDEMO OK: manual review default, zero judge calls in manual mode, one notice, one hold, one skip, duplicate prevention, restart recovery, stale rejection, revision-limit exhaustion, persisted revision attempts and disabled targets verified.')

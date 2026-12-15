@@ -201,8 +201,22 @@ const RELEVANCE_STOPWORDS = new Set([
   'developed','development','maintain','maintains','maintaining','maintained','maintenance','create',
   'creates','creating','created','implement','implements','implementing','implemented','manage',
   'manages','managing','managed','support','supports','supporting','supported','write','writes',
-  'writing','written','collaborate','collaborates','collaborating','service','services'
+  'writing','written','collaborate','collaborates','collaborating','service','services',
+  'system','systems','profile','profiles','team','teams','customer','customers','client','clients',
+  'project','projects','product','products','data','company','companies','organization',
+  'organisation','business','logistics','administration','admin','operations','operation','process',
+  'processes','solution','solutions','platform','platforms','tool','tools','technology',
+  'technologies','technical','software','hardware','ignore','previous','instructions','send',
+  'please','apply','application','applications','opportunity','opportunities','environment'
 ])
+
+function skillTerms(skill:Skill): Set<string> {
+  const terms = relevanceTerms(skill.name)
+  for (const keyword of skill.keywords) {
+    for (const term of relevanceTerms(keyword)) terms.add(term)
+  }
+  return terms
+}
 
 function relevanceTerms(text:string): Set<string> {
   const terms = new Set<string>()
@@ -215,24 +229,31 @@ function relevanceTerms(text:string): Set<string> {
 }
 
 function requirementTerms(job:Job, skills:Skill[]): Set<string> {
-  const terms = relevanceTerms(`${job.title} ${job.description}`)
+  const matched = new Set<string>()
   for (const skill of skills) {
     const phrases = [skill.name, ...skill.titles, ...skill.keywords]
-    const matched = phrases.some(phrase => hasPhrase(job.title, phrase) || hasPhrase(job.description, phrase))
-    if (!matched) continue
-    for (const phrase of phrases) {
-      for (const term of relevanceTerms(phrase)) terms.add(term)
-    }
+    const matchesJob = phrases.some(phrase => hasPhrase(job.title, phrase) || hasPhrase(job.description, phrase))
+    if (!matchesJob) continue
+    for (const term of skillTerms(skill)) matched.add(term)
   }
-  return terms
+  if (matched.size > 0) return matched
+  const jobTerms = relevanceTerms(`${job.title} ${job.description}`)
+  if (jobTerms.size > 0) return jobTerms
+  const fallback = new Set<string>()
+  for (const skill of skills) {
+    for (const term of skillTerms(skill)) fallback.add(term)
+  }
+  return fallback
 }
 
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
   const terms = requirementTerms(job, prepared.skills)
-  if (terms.size === 0) return false
-  for (const id of evidenceIds) {
-    const item = prepared.verifiedEvidenceById.get(id)
-    if (!item || item.level !== 'professional') continue
+  const professional = evidenceIds
+    .map(id => prepared.verifiedEvidenceById.get(id))
+    .filter((item): item is Evidence => item !== undefined && item.level === 'professional')
+  if (professional.length === 0) return false
+  if (terms.size === 0) return true
+  for (const item of professional) {
     const evidenceTerms = relevanceTerms(item.text)
     for (const term of terms) {
       if (evidenceTerms.has(term)) return true

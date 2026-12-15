@@ -188,6 +188,16 @@ const readExisting = async (directory: string, record: ApplicationRecord, pdfByt
   }
 }
 
+const isMismatchedVersion = async (directory: string, digest: string): Promise<boolean> => {
+  try {
+    const recordText = await readFile(join(directory, 'application.json'), 'utf8')
+    const pdfBytes = await readFile(join(directory, 'kit.pdf'))
+    return applicationDigest(JSON.parse(recordText), pdfBytes) !== digest
+  } catch {
+    return true
+  }
+}
+
 export async function writeApplicationVersion(
   rootInput: string,
   recordInput: unknown,
@@ -221,9 +231,20 @@ export async function writeApplicationVersion(
     } catch (error) {
       const code = error && typeof error === 'object' ? (error as { code?: string }).code : undefined
       if (code !== 'EEXIST' && code !== 'ENOTEMPTY') fail('artifact-persist-failed')
-      await rm(temp, { recursive: true, force: true }).catch(() => {})
-      temp = null
-      if (!(await readExisting(directory, record, pdfBytes))) fail('artifact-conflict')
+      if (await readExisting(directory, record, pdfBytes)) {
+        await rm(temp, { recursive: true, force: true }).catch(() => {})
+        temp = null
+      } else if (await isMismatchedVersion(directory, digest)) {
+        const quarantine = join(parent, '.corrupt-' + digest + '-' + randomUUID())
+        await rename(directory, quarantine).catch(() => { fail('artifact-persist-failed') })
+        await rename(temp, directory).catch(() => { fail('artifact-persist-failed') })
+        temp = null
+        await chmod(directory, 0o700).catch(() => {})
+      } else {
+        await rm(temp, { recursive: true, force: true }).catch(() => {})
+        temp = null
+        fail('artifact-conflict')
+      }
     }
     return { digest, record, directory, 'record-path': recordPath, 'pdf-path': pdfPath }
   } catch (error) {

@@ -62,7 +62,9 @@ artifact.
   bytes hash to `kit['pdf-sha256']`.
 - `writeApplicationVersion(root, record, pdfBytes)` - validates the record, recomputes the
   digest, and atomically persists an immutable version directory. Identical content is
-  idempotent; different content at the same digest path fails with `artifact-conflict`.
+  idempotent; an existing directory whose content no longer hashes to its directory digest is
+  quarantined as `.corrupt-<digest>-<uuid>` and replaced, while different content that still
+  hashes to the same digest path fails with `artifact-conflict`.
 - `readApplicationVersion(root, jobId, digest)` - reads the stored record and PDF bytes and
   recomputes the digest.
 - `applicationVersionDirectory(root, jobId, digest)` - deterministic private directory.

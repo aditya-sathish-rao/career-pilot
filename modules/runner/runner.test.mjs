@@ -356,6 +356,17 @@ test('runner-level digest and approval path rejects changed artifacts and keeps 
   assert.equal((await h.history.latest('demo:1')).to, 'selected')
   assert.equal((await h.history.pendingNotices('demo:1')).length, 0)
 
+  const redrafted = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const redraftJob = redrafted.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(redraftJob.decision, 'draft')
+  assert.equal(redraftJob.state, 'pending-owner')
+  assert.equal(redraftJob.digest, digest)
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+  assert.equal((await h.history.latest('demo:1')).digest, digest)
+  const restoredRecord = JSON.parse(await readFile(job['record-path'], 'utf8'))
+  assert.equal(restoredRecord.kit.resume[0].text, 'Built a personal HTTP server using Rust and Tokio.')
+  assert.equal((await readApplicationVersion(h.artifactsRoot, 'demo:1', digest)).digest, digest)
+
   const h2 = await makeHarness(t)
   const second = await run(h2.profile, h2.ports, h2.local, null, h2.store, h2.clock)
   const job2 = second.jobs.find(item => item['job-id'] === 'demo:1')
@@ -381,6 +392,107 @@ test('runner-level digest and approval path rejects changed artifacts and keeps 
   assert.equal(applied.from, 'approved')
   assert.equal(applied.digest, job2.digest)
   assert.equal((await h2.history.latest('demo:1')).to, 'applied')
+})
+
+test('tampered PDF under pending-owner requeues and redrafts to a valid artifact', async t => {
+  const h = await makeHarness(t)
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const job = first.jobs.find(item => item['job-id'] === 'demo:1')
+  const digest = job.digest
+  await writeFile(job['pdf-path'], Buffer.from('%PDF-1.7 tampered pdf bytes\n'))
+  const requeued = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  assert.equal(requeued.jobs.find(item => item['job-id'] === 'demo:1').decision, 'requeued')
+  assert.equal((await h.history.latest('demo:1')).to, 'selected')
+  const redrafted = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const redraftJob = redrafted.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(redraftJob.decision, 'draft')
+  assert.equal(redraftJob.state, 'pending-owner')
+  assert.equal(redraftJob.digest, digest)
+  assert.equal((await readApplicationVersion(h.artifactsRoot, 'demo:1', digest)).digest, digest)
+})
+
+test('profile evidence changes re-evaluate pending-owner artifacts and preserve unrelated history', async t => {
+  const h = await makeHarness(t)
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const firstJob = first.jobs.find(item => item['job-id'] === 'demo:1')
+  const firstDigest = firstJob.digest
+  const demo2HistoryPath = join(h.historyRoot, 'jobs', createHash('sha256').update('demo:2').digest('hex') + '.json')
+  const demo3HistoryPath = join(h.historyRoot, 'jobs', createHash('sha256').update('demo:3').digest('hex') + '.json')
+  const demo2HistoryBefore = await readFile(demo2HistoryPath, 'utf8')
+  const demo3HistoryBefore = await readFile(demo3HistoryPath, 'utf8')
+  const countsBefore = { ...h.counts }
+
+  const changedProfile = structuredClone(h.profile)
+  changedProfile.evidence[0].text = 'Built a personal HTTP server using Rust and Tokio for a local community.'
+  const second = await run(changedProfile, h.ports, h.local, null, h.store, h.clock)
+  const secondJob = second.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(secondJob.decision, 'draft')
+  assert.equal(secondJob.state, 'pending-owner')
+  assert.notEqual(secondJob.digest, firstDigest)
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+  assert.equal((await h.history.latest('demo:1')).digest, secondJob.digest)
+  const record = JSON.parse(await readFile(secondJob['record-path'], 'utf8'))
+  assert.equal(record.evidence[0].text, changedProfile.evidence[0].text)
+  assert.equal(applicationDigest(record, await readFile(secondJob['pdf-path'])), secondJob.digest)
+  assert.equal(h.counts.match, countsBefore.match + 1)
+  assert.equal(h.counts.draft, countsBefore.draft + 1)
+  assert.equal(h.counts.transport, countsBefore.transport + 1)
+  assert.equal(await readFile(demo2HistoryPath, 'utf8'), demo2HistoryBefore)
+  assert.equal(await readFile(demo3HistoryPath, 'utf8'), demo3HistoryBefore)
+  assert.equal((await h.history.latest('demo:2')).to, 'held')
+  assert.equal((await h.history.latest('demo:3')).to, 'skipped')
+  const rawHistory = JSON.parse(await readFile(join(h.historyRoot, 'jobs', createHash('sha256').update('demo:1').digest('hex') + '.json'), 'utf8'))
+  assert.ok(rawHistory.events.some(event => event.from === 'pending-owner' && event.to === 'selected' && event.reason === 'profile-changed'))
+})
+
+test('profile skill changes re-evaluate pending-owner artifacts through match and draft', async t => {
+  const h = await makeHarness(t)
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const firstDigest = first.jobs.find(item => item['job-id'] === 'demo:1').digest
+  const countsBefore = { ...h.counts }
+  const changedProfile = structuredClone(h.profile)
+  changedProfile.skills[0].keywords = ['Rust', 'Tokio', 'HTTP services']
+  const second = await run(changedProfile, h.ports, h.local, null, h.store, h.clock)
+  const job = second.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.decision, 'draft')
+  assert.equal(job.state, 'pending-owner')
+  assert.equal(job.digest, firstDigest)
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+  assert.equal((await h.history.latest('demo:1')).digest, firstDigest)
+  assert.equal(h.counts.match, countsBefore.match + 1)
+  assert.equal(h.counts.draft, countsBefore.draft + 1)
+  const rawHistory = JSON.parse(await readFile(join(h.historyRoot, 'jobs', createHash('sha256').update('demo:1').digest('hex') + '.json'), 'utf8'))
+  assert.ok(rawHistory.events.some(event => event.from === 'pending-owner' && event.to === 'selected' && event.reason === 'profile-changed'))
+  assert.equal(rawHistory.events.filter(event => event.to === 'drafted').length, 2)
+})
+
+test('profile changes leave approved versions immutable and unrelated history intact', async t => {
+  const h = await makeHarness(t)
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const job = first.jobs.find(item => item['job-id'] === 'demo:1')
+  const digest = job.digest
+  const recordBefore = await readFile(job['record-path'], 'utf8')
+  const pdfBefore = await readFile(job['pdf-path'])
+  const approved = await h.history.owner.approve('demo:1', { reason: 'owner approved immutable version' })
+  assert.equal(approved.to, 'approved')
+  const demo1HistoryPath = join(h.historyRoot, 'jobs', createHash('sha256').update('demo:1').digest('hex') + '.json')
+  const historyBefore = await readFile(demo1HistoryPath, 'utf8')
+  const countsBefore = { ...h.counts }
+
+  const changedProfile = structuredClone(h.profile)
+  changedProfile.evidence[0].text = 'Changed profile evidence that must not rewrite approved artifacts.'
+  changedProfile.skills[0].keywords = ['Rust', 'Tokio', 'Other']
+  const second = await run(changedProfile, h.ports, h.local, null, h.store, h.clock)
+  assert.equal(second.jobs.find(item => item['job-id'] === 'demo:1').state, 'approved')
+  assert.equal((await h.history.latest('demo:1')).to, 'approved')
+  assert.equal((await h.history.latest('demo:1')).digest, digest)
+  assert.equal(await readFile(job['record-path'], 'utf8'), recordBefore)
+  assert.ok((await readFile(job['pdf-path'])).equals(pdfBefore))
+  assert.equal(await readFile(demo1HistoryPath, 'utf8'), historyBefore)
+  assert.equal(h.counts.match, countsBefore.match)
+  assert.equal(h.counts.draft, countsBefore.draft)
+  assert.equal((await h.history.latest('demo:2')).to, 'held')
+  assert.equal((await h.history.latest('demo:3')).to, 'skipped')
 })
 
 test('opt-in judge pass reviews selected facts with judge policy version and queues one notice', async t => {
@@ -588,11 +700,17 @@ test('failed notice delivery stays pending and retries until a receipt is record
   assert.equal(h.counts.transport, 2)
 })
 
-test('invalid stores fail closed and corrupt checkpoints are not overwritten', async t => {
+test('invalid stores and ports fail closed and corrupt checkpoints are not overwritten', async t => {
   const h = await makeHarness(t)
   await rejectsRunnerCode(run(h.profile, h.ports, h.local, null, { root: 'relative', artifactsRoot: h.artifactsRoot }, h.clock), 'invalid-store')
+  await rejectsRunnerCode(run(h.profile, h.ports, h.local, null, h.stateRoot, h.clock), 'invalid-store')
+  await rejectsRunnerCode(run(h.profile, h.ports, h.local, null, { root: h.stateRoot }, h.clock), 'invalid-store')
+  await rejectsRunnerCode(run(h.profile, h.ports, h.local, null, { root: h.stateRoot, artifactsRoot: 'relative' }, h.clock), 'invalid-store')
   await rejectsRunnerCode(run(h.profile, h.ports, h.local, {}, h.store, h.clock), 'invalid-remote')
   await rejectsRunnerCode(run(h.profile, h.ports, null, null, h.store, h.clock), 'invalid-local')
+  const { pendingNotices, ...portsWithoutPendingNotices } = h.basePorts
+  void pendingNotices
+  await rejectsRunnerCode(run(h.profile, portsWithoutPendingNotices, h.local, null, h.store, h.clock), 'invalid-ports')
   const { mkdir } = await import('node:fs/promises')
   await mkdir(h.stateRoot, { recursive: true, mode: 0o700 })
   await writeFile(join(h.stateRoot, 'checkpoint.json'), '{broken checkpoint', { mode: 0o600 })

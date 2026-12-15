@@ -217,6 +217,50 @@ test('unrelated professional evidence cannot satisfy a mandatory professional re
   assert.equal(viaMatchedSkill['resume-id'], 'backend')
 })
 
+test('unrelated professional evidence sharing boilerplate terms cannot satisfy a mandatory requirement', async () => {
+  const systemsProfile = structuredClone(profile)
+  systemsProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional systems administration at a logistics company.'})
+  systemsProfile.resumes.backend.push('p2')
+  const systems = await match(systemsProfile, jobs[1], async () => ({
+    decision:'draft',
+    reason:'Cites systems administration instead of Rust.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(systems.decision, 'hold')
+  assert.equal(systems.reason, 'uncertain-mandatory-requirement')
+  assert.equal(systems['resume-id'], null)
+  assert.deepEqual(systems['evidence-ids'], [])
+
+  const boilerplateProfile = structuredClone(profile)
+  boilerplateProfile.evidence.push({id:'p3', level:'professional', text:'Led a customer project team and owned product data profile work.'})
+  boilerplateProfile.resumes.backend.push('p3')
+  const boilerplate = await match(boilerplateProfile, jobs[1], async () => ({
+    decision:'draft',
+    reason:'Cites generic project and data work.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(boilerplate.decision, 'hold')
+  assert.equal(boilerplate.reason, 'uncertain-mandatory-requirement')
+})
+
+test('generic requirement drafts relevant professional evidence without a matching skill title', async () => {
+  const genericProfile = structuredClone(profile)
+  genericProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional Rust services.'})
+  genericProfile.resumes.backend.push('p2')
+  const generic = {...jobs[1], id:'demo:6', title:'Developer', description:'Requires five years of professional experience.'}
+  const result = await match(genericProfile, generic, async () => ({
+    decision:'draft',
+    reason:'Relevant professional Rust evidence fits a generic requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(result.decision, 'draft')
+  assert.equal(result['resume-id'], 'backend')
+  assert.deepEqual(result['evidence-ids'], ['p2'])
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

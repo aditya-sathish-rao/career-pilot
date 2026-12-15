@@ -137,3 +137,11 @@ run once in dry mode, then document owner-controlled staged activation
 ```
 
 Implement the [Automic Vault](automic-vault.md) launch boundary and failure tests. Deliver modules/deployment/README.md, example configuration without secrets, launch templates and rollback steps. Include resource benchmarks and a single scheduler choice. Verify that the exact reviewed kit can be opened on mobile. If no supported import exists, use a private read-only artifact preview and link back to Career-Ops. If no verified owner approval exists, document the trusted CLI path and mark mobile approval pending. No custom dashboard, public listener or employer submission. Test enable/disable, failed preflight and restore against temporary directories.
+
+## wave3-profile-fingerprint — Per-job profile dependency fingerprint (backlog)
+
+Deferred from wave 2. Replace the runner's whole-profile fingerprint with a per-job dependency
+fingerprint over the profile inputs each job's match, draft and exclusion path consumes (relevant
+skills and resumes, cited and eligible evidence, exclusions), so profile changes re-evaluate only
+affected matches and unrelated history remains intact. Wave 2 keeps whole-profile invalidation as
+documented in the runner README and architecture.

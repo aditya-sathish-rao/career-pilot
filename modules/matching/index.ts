@@ -169,7 +169,7 @@ function held(reason:string): Match {
   return {decision:'hold', reason, 'resume-id':null, 'evidence-ids':[]}
 }
 
-const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have)\b/i
+const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|essential|critical|crucial|necessary)\b/i
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
 const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
 const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b|\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
@@ -220,16 +220,9 @@ const RELEVANCE_STOPWORDS = new Set([
   'benefits','equal','diversity','inclusion','culture','mission','vision','values','impact','growth',
   'contract','contracts','contracting','permanent','temporary','freelance','part','onsite','mid',
   'level','entry','internship','apprenticeship','leading','labs','lab','group','division','unit',
-  'testing','test','tests','tested','validation','verify','verifying','debugging','troubleshooting'
+  'testing','test','tests','tested','validation','verify','verifying','debugging','troubleshooting',
+  'qualification','qualifications','essential','critical','crucial','necessary'
 ])
-
-function skillTerms(skill:Skill): Set<string> {
-  const terms = relevanceTerms(skill.name)
-  for (const keyword of skill.keywords) {
-    for (const term of relevanceTerms(keyword)) terms.add(term)
-  }
-  return terms
-}
 
 function relevanceTerms(text:string): Set<string> {
   const terms = new Set<string>()
@@ -274,22 +267,12 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
   return sets
 }
 
-function requirementTerms(job:Job, skills:Skill[]): Set<string>[] {
-  const vocabulary = new Set<string>()
-  for (const skill of skills) {
-    for (const term of skillTerms(skill)) vocabulary.add(term)
-  }
-  return jobTechnologyTerms(job).map(sentenceTerms => {
-    const terms = new Set<string>()
-    for (const term of sentenceTerms) {
-      if (vocabulary.has(term)) terms.add(term)
-    }
-    return terms
-  })
+function requirementTerms(job:Job): Set<string>[] {
+  return jobTechnologyTerms(job)
 }
 
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
-  const termSets = requirementTerms(job, prepared.skills)
+  const termSets = requirementTerms(job)
   if (termSets.length === 0 || termSets.some(terms => terms.size === 0)) return false
   const professional = evidenceIds
     .map(id => prepared.verifiedEvidenceById.get(id))

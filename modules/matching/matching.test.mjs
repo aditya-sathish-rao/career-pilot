@@ -482,21 +482,7 @@ test('lowercase technology terms in requirement sentences drive relevance', asyn
 
   kubernetesProfile.evidence.push({id:'p3', level:'professional', text:'Five years of professional kubernetes services.'})
   kubernetesProfile.resumes.backend.push('p3')
-  const lowercaseWithoutSkill = await match(kubernetesProfile, lowercaseJob, async () => ({
-    decision:'draft',
-    reason:'Cites kubernetes evidence without a Kubernetes skill.',
-    'resume-id':'backend',
-    'evidence-ids':['p3']
-  }))
-  assert.equal(lowercaseWithoutSkill.decision, 'hold')
-  assert.equal(lowercaseWithoutSkill.reason, 'uncertain-mandatory-requirement')
-
-  const kubernetesSkillProfile = structuredClone(kubernetesProfile)
-  kubernetesSkillProfile.skills.push({
-    name:'Kubernetes', enabled:true, titles:['Kubernetes Engineer'], keywords:['Kubernetes'],
-    'evidence-ids':['p3'], 'resume-id':'backend'
-  })
-  const lowercaseKubernetes = await match(kubernetesSkillProfile, lowercaseJob, async () => ({
+  const lowercaseKubernetes = await match(kubernetesProfile, lowercaseJob, async () => ({
     decision:'draft',
     reason:'Cites relevant professional kubernetes evidence.',
     'resume-id':'backend',
@@ -664,6 +650,85 @@ test('every term of each mandatory requirement fragment must be supported', asyn
     'evidence-ids':['p2']
   }))
   assert.equal(semicolonRust.decision, 'hold')
+})
+
+test('out-of-vocabulary mandatory terms are never silently dropped', async () => {
+  const rustOnlyProfile = structuredClone(profile)
+  rustOnlyProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services.'}
+  )
+  rustOnlyProfile.resumes.backend.push('p2', 'p3')
+
+  const conjunctiveJob = {
+    ...jobs[1], id:'demo:26', title:'Software Engineer',
+    description:'Requires five years of professional experience with Rust and Kubernetes.'
+  }
+  const conjunctiveRust = await match(rustOnlyProfile, conjunctiveJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust for a Rust and Kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(conjunctiveRust.decision, 'hold')
+  assert.equal(conjunctiveRust.reason, 'uncertain-mandatory-requirement')
+  const conjunctiveBoth = await match(rustOnlyProfile, conjunctiveJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(conjunctiveBoth.decision, 'draft')
+
+  const semicolonJob = {
+    ...jobs[1], id:'demo:27', title:'Software Engineer',
+    description:'Requires five years of professional experience with Rust; Kubernetes'
+  }
+  const semicolonRust = await match(rustOnlyProfile, semicolonJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the semicolon Kubernetes term.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(semicolonRust.decision, 'hold')
+
+  const bulletJob = {
+    ...jobs[1], id:'demo:28', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. Required skills:\n- Rust\n- Kubernetes'
+  }
+  const bulletRust = await match(rustOnlyProfile, bulletJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the bullet Kubernetes term.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(bulletRust.decision, 'hold')
+  const bulletBoth = await match(rustOnlyProfile, bulletJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(bulletBoth.decision, 'draft')
+
+  const essentialJob = {
+    ...jobs[1], id:'demo:29', title:'Software Engineer',
+    description:'Kubernetes experience is essential. Requires five years of professional Rust experience.'
+  }
+  const essentialRust = await match(rustOnlyProfile, essentialJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the essential Kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(essentialRust.decision, 'hold')
+  const essentialBoth = await match(rustOnlyProfile, essentialJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Kubernetes and Rust evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(essentialBoth.decision, 'draft')
 })
 
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {

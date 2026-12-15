@@ -71,7 +71,12 @@ through `kit['pdf-sha256']`.
 3. Resume durable stages and skip finished versions (same job and profile fingerprints and
    finished history state). A changed job listing or changed artifact on disk invalidates a
    pending-owner or reviewed version to `selected`; an approved changed version moves to `held`;
-   `applied` never reopens automatically. Each checkpoint entry records one whole-profile
+   `applied` never reopens automatically. A missing artifact for a pending-owner or reviewed job
+   requeues it to `selected` (`artifact-missing`) so the next run redrafts it; an approved job with
+   a missing artifact stays unmutated and reports `artifact-unavailable`. An owner
+   request-changes transition to `selected` clears the stored match for re-matching and forwards
+   the trimmed owner reason (at most 1000 characters) as draft feedback with attempts reset. Each
+   checkpoint entry records one whole-profile
    fingerprint over skills, evidence, resumes and exclusions. In wave 2 any profile change is
    treated as affecting every scanned job: pending-owner, reviewed or drafted versions are
    invalidated to `selected` with a `profile-changed` transition; held and skipped jobs reopen to
@@ -109,7 +114,9 @@ transport and a fake opt-in judge. Covered behavior: manual default with one del
 one hold and one skip; zero judge calls; artifact and digest persistence; duplicate prevention
 on rerun; restart recovery after an interrupt following drafting; lock failure and release in
 `finally`; runner-level digest/approval stale rejection and approved distinct from applied;
-changed-artifact and tampered-PDF requeue with successful redraft; whole-profile fingerprint
+changed-artifact, tampered-PDF and missing-artifact requeue with successful redraft; owner
+request-changes reason forwarded to the redraft with a re-match; approved missing artifacts left
+unmutated; whole-profile fingerprint
 invalidation re-evaluating scanned jobs on any profile edit (including held and skipped reopening
 to `found`, lifting holds or exclusions, and resetting held judge attempts); held jobs re-evaluating
 when uncited eligible evidence level or text changes; rejected history staying closed and approved

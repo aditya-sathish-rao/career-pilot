@@ -394,6 +394,67 @@ test('runner-level digest and approval path rejects changed artifacts and keeps 
   assert.equal((await h2.history.latest('demo:1')).to, 'applied')
 })
 
+test('owner request-changes reason is forwarded to the redraft with a re-match', async t => {
+  const h = await makeHarness(t)
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const job = first.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'pending-owner')
+  const changes = await h.history.owner.requestChanges('demo:1', { reason: 'Tighten the letter to the Tokio work.' })
+  assert.equal(changes.to, 'selected')
+  assert.equal(changes.actor, 'owner')
+  assert.equal(changes.digest, job.digest)
+  const countsBefore = { ...h.counts }
+  const feedbackBefore = h.draftFeedback.length
+
+  const second = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const redrafted = second.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(redrafted.decision, 'draft')
+  assert.equal(redrafted.state, 'pending-owner')
+  assert.equal(h.counts.match, countsBefore.match + 1)
+  assert.equal(h.counts.draft, countsBefore.draft + 1)
+  assert.deepEqual(h.draftFeedback.slice(feedbackBefore), [['Tighten the letter to the Tokio work.']])
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+})
+
+test('missing pending-owner artifact requeues and redrafts while approved stays unmutated', async t => {
+  const h = await makeHarness(t)
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const job = first.jobs.find(item => item['job-id'] === 'demo:1')
+  const digest = job.digest
+  const versionDir = applicationVersionDirectory(h.artifactsRoot, 'demo:1', digest)
+  await rm(versionDir, { recursive: true, force: true })
+
+  const requeued = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const requeuedJob = requeued.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(requeuedJob.decision, 'requeued')
+  assert.equal(requeuedJob.state, 'selected')
+  assert.equal(requeuedJob.reason, 'artifact-missing')
+  assert.equal((await h.history.latest('demo:1')).to, 'selected')
+  assert.equal((await h.history.latest('demo:1')).reason, 'artifact-missing')
+
+  const redrafted = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const redraftJob = redrafted.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(redraftJob.decision, 'draft')
+  assert.equal(redraftJob.state, 'pending-owner')
+  assert.equal(redraftJob.digest, digest)
+  assert.equal((await readApplicationVersion(h.artifactsRoot, 'demo:1', digest)).digest, digest)
+
+  const approved = await h.history.owner.approve('demo:1', { reason: 'owner approved recreated version' })
+  assert.equal(approved.to, 'approved')
+  const historyPath = join(h.historyRoot, 'jobs', createHash('sha256').update('demo:1').digest('hex') + '.json')
+  const historyBefore = await readFile(historyPath, 'utf8')
+  const countsBefore = { ...h.counts }
+  await rm(versionDir, { recursive: true, force: true })
+  const approvedRun = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const approvedJob = approvedRun.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(approvedJob.decision, 'error')
+  assert.equal(approvedJob.state, 'approved')
+  assert.equal(approvedJob.reason, 'artifact-unavailable')
+  assert.equal((await h.history.latest('demo:1')).to, 'approved')
+  assert.equal(await readFile(historyPath, 'utf8'), historyBefore)
+  assert.equal(h.counts.draft, countsBefore.draft)
+})
+
 test('tampered PDF under pending-owner requeues and redrafts to a valid artifact', async t => {
   const h = await makeHarness(t)
   const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)

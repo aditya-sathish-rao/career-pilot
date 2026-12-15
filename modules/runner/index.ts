@@ -1105,6 +1105,17 @@ export async function run(
           return summaryFor(job, 'requeued', 'selected', changed, 'artifact-changed')
         }
         if (status.status === 'unavailable') {
+          if (latest.to === 'pending-owner' || latest.to === 'reviewed') {
+            const changed = invalidationDigest(job.id, latest.digest, 'artifact-missing')
+            await appendEvent(job.id, latest.to, 'selected', changed, 'artifact-missing')
+            entry.stage = 'selected'
+            entry.digest = null
+            entry.match = null
+            entry.attempt = 0
+            entry.feedback = []
+            await saveEntry(job)
+            return summaryFor(job, 'requeued', 'selected', changed, 'artifact-missing')
+          }
           entry.stage = latest.to
           entry.digest = latest.digest
           entry['last-error'] = 'artifact-unavailable'
@@ -1151,7 +1162,10 @@ export async function run(
         entry.stage = 'selected'
         if (latest.actor === 'owner') {
           entry.attempt = 0
-          entry.feedback = []
+          entry.match = null
+          const ownerReason = latest.reason.trim().slice(0, 1000)
+          entry.feedback = ownerReason.length > 0 ? [ownerReason] : []
+          await saveEntry(job)
         }
         const ensured = await ensureMatch(job, entry, 'selected', latest.digest)
         if (!ensured.ok) return ensured.summary

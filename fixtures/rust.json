@@ -2,11 +2,11 @@
   "profile": {
     "skills": [{
       "name":"Rust", "enabled":true, "titles":["Rust Developer","Systems Engineer"],
-      "keywords":["Rust","Tokio"], "resumeId":"backend", "evidenceIds":["p1"]
+      "keywords":["Rust","Tokio"], "resume_id":"backend", "evidence_ids":["p1"]
     }],
     "evidence":[{"id":"p1","level":"project","text":"Built a personal HTTP server using Rust and Tokio."}],
     "resumes":{"backend":["p1"]},
-    "excludedCompanies":["Excluded Labs"], "excludedTitles":["Principal"]
+    "excluded_companies":["Excluded Labs"], "excluded_titles":["Principal"]
   },
   "jobs":[
     {"id":"demo:1","company":"Example Labs","title":"Rust Developer","url":"https://example.invalid/jobs/1","description":"Personal Rust projects welcome. Build HTTP services."},

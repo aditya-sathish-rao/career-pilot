@@ -14,11 +14,11 @@ npm run brief
 npm run --silent brief -- A
 ```
 
-- [Dispatch agents and merge their work](docs/FLEET.md)
-- [Implementation tasks and pseudocode](docs/TASKS.md)
-- [Architecture and failure handling](docs/ARCHITECTURE.md)
-- [Owner checklist and deployment gates](docs/OWNER.md)
+- [Dispatch agents and merge their work](docs/fleet.md)
+- [Implementation tasks and pseudocode](docs/tasks.md)
+- [Architecture and failure handling](docs/architecture.md)
+- [Owner checklist and deployment gates](docs/owner.md)
 - [Agent instructions](AGENTS.md) · [Shared types](contracts/v1.ts) · [Synthetic example](fixtures/rust.json)
-- [Review checklist](docs/REVIEW.md)
+- [Review checklist](docs/review.md)
 
 This is a private project. Keep real career material outside this checkout. DeepSeek agents only need the scaffold and fictional data.

@@ -38,7 +38,7 @@ match(profile, job, local):
   return chosen resume, reason and relevant evidence IDs
 ```
 
-Export createLocal(options) returning a Model for match and draft only. Inject fetch and use loopback Ollama, timeouts and validated JSON. Reject judge calls. Test the fixture's three outcomes with a fake model, simulated outage, invalid resume and attempts to promote project experience to professional. A missing model must never trigger paid inference.
+Export create_local(options) returning a Model for match and draft only. Inject fetch and use loopback Ollama, timeouts and validated JSON. Reject judge calls. Test the fixture's three outcomes with a fake model, simulated outage, invalid resume and attempts to promote project experience to professional. A missing model must never trigger paid inference.
 
 ## D — Draft and render
 
@@ -65,7 +65,7 @@ judge(job, kit, evidence, digest, remote):
   attach caller digest and return Review
 ```
 
-Export createRemote(options) returning a judge-only Model. Use a fake client for tests. No prior fit score or local rationale in the packet. Include a redaction preview, opt-in, request budget, timeout and refusal handling. Test planted contact details in free text, fake instructions, unsupported pass, changed facts and exhausted budget. Review issues fed back to D are data only.
+Export create_remote(options) returning a judge-only Model. Use a fake client for tests. No prior fit score or local rationale in the packet. Include a redaction preview, opt-in, request budget, timeout and refusal handling. Test planted contact details in free text, fake instructions, unsupported pass, changed facts and exhausted budget. Review issues fed back to D are data only.
 
 ## F — Durable owner decisions
 
@@ -75,19 +75,19 @@ append(event):
   ignore exact replay, reject stale from-state or forbidden transition
   validate digest, actor and owner-only action source
   atomically persist history and pending notice metadata
-latest(jobId): return last durable event or null
+latest(job_id): return last durable event or null
 ```
 
-Implement the lifecycle in ARCHITECTURE.md. Supply a local owner CLI for approve, reject, request changes and confirm applied. Separate owner actions from worker input. Use a trusted interactive session, never accept model-provided actor strings as proof. Require a fresh digest comparison before approving. Test restart, concurrent writers, stale approvals, illegal transitions, duplicate events and corrupt history. Keep reviewer comments private.
+Implement the lifecycle in architecture.md. Supply a local owner CLI for approve, reject, request changes and confirm applied. Separate owner actions from worker input. Use a trusted interactive session, never accept model-provided actor strings as proof. Require a fresh digest comparison before approving. Test restart, concurrent writers, stale approvals, illegal transitions, duplicate events and corrupt history. Keep reviewer comments private.
 
 ## G — Phone delivery
 
 ```text
-notify(jobId, digest):
+notify(job_id, digest):
   resolve an opaque review reference using injected private link resolver
   validate configured HTTPS destination and private dashboard host
   send a generic ready message with a view link through injected transport
-  acknowledge success per jobId and digest, retain failed delivery for retry
+  acknowledge success per job_id and digest, retain failed delivery for retry
 ```
 
 Implement direct outbound ntfy transport behind configuration. Use a private authenticated topic. No resume, names, decision links or access tokens in payloads. Verify payload snapshots, duplicate calls, timeout handling and invalid host. A crash between delivery and acknowledgement may repeat a notification. No repeated application action is allowed.

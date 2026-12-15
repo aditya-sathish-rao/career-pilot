@@ -7,7 +7,7 @@ if (!id) {
   if (!task) throw Error('Unknown task ID')
   const [,name,deps,paths,...ports] = task
   console.log(`Implement only task ${id} — ${name} in your isolated clone, branch build/${id}.
-Read AGENTS.md and docs/TASKS.md section ${id}. Follow contracts/v1.ts.
+Read AGENTS.md and docs/tasks.md section ${id}. Follow contracts/v1.ts.
 Prerequisite merges: ${deps.join(', ')||'none'}. Confirm these with the coordinator.
 Write only in ${paths.map(p=>'modules/'+p+'/').join(', ')}.
 ${ports.length?'Implement Ports members '+ports.join(', ')+' as named exports in index.ts.':''}

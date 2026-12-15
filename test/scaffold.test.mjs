@@ -15,7 +15,7 @@ test('dispatch order, unique paths and runnable briefs',()=>{
       assert.ok(!paths.has(dir))
       paths.add(dir)
     }
-    assert.ok(read('docs/TASKS.md').includes('## '+id+' —'))
+    assert.ok(read('docs/tasks.md').includes('## '+id+' —'))
     assert.ok(execFileSync(process.execPath,['scripts/brief.mjs',id],{encoding:'utf8'}).includes('modules/'+dirs[0]+'/'))
   }
 })
@@ -28,11 +28,11 @@ test('sample references resolve and expected results align',()=>{
   assert.equal(jobs.length,expected.length)
   assert.equal(new Set(jobs.map(j=>j.id)).size,jobs.length)
   for(const skill of profile.skills){
-    for(const id of [...skill.evidenceIds,...profile.resumes[skill.resumeId]]) assert.ok(profile.evidence.some(e=>e.id===id))
+    for(const id of [...skill.evidence_ids,...profile.resumes[skill.resume_id]]) assert.ok(profile.evidence.some(e=>e.id===id))
   }
 })
 test('local documentation links resolve',()=>{
-  for(const path of ['README.md','AGENTS.md',...['FLEET','OWNER','ARCHITECTURE','REVIEW','TASKS'].map(n=>'docs/'+n+'.md')]){
+  for(const path of ['README.md','AGENTS.md',...['fleet','owner','architecture','review','tasks'].map(n=>'docs/'+n+'.md')]){
     for(const [,url] of read(path).matchAll(/\]\(([^)]+)\)/g)){
       if(!url.startsWith('https://')) assert.ok(existsSync(resolve(dirname(path),url)),url)
     }

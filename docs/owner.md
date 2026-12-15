@@ -2,7 +2,7 @@
 
 ## Now
 
-No accounts, credentials or resumes are required for A–I. Give agents the repository and their [individual briefs](FLEET.md). Keep actual personal data away from hosted coding agents. Reserve the Mac for one local inference worker even if many coding agents run remotely.
+No accounts, credentials or resumes are required for A–I. Give agents the repository and their [individual briefs](fleet.md). Keep actual personal data away from hosted coding agents. Reserve the Mac for one local inference worker even if many coding agents run remotely.
 
 ## Before personal use
 

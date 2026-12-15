@@ -8,7 +8,7 @@ From the main checkout, run this example once per ID A through H. Choose a fresh
 
 ```sh
 id=A
-dest="../career-pilot-$id"
+dest="../career_pilot_$(echo "$id" | tr A-Z a-z)"
 git clone --no-hardlinks --branch main . "$dest"
 git -C "$dest" switch -c "build/$id"
 node scripts/brief.mjs "$id"
@@ -22,7 +22,7 @@ First inspect each returned commit. For a local clone, from a clean main branch,
 
 ```sh
 id=A
-git fetch "../career-pilot-$id" "build/$id:refs/heads/incoming/$id"
+git fetch "../career_pilot_$(echo "$id" | tr A-Z a-z)" "build/$id:refs/heads/incoming/$id"
 git diff --stat "main...incoming/$id"
 git diff "main...incoming/$id"
 ```
@@ -34,4 +34,4 @@ Check scope, tests and side effects before executing agent code. In an isolated 
 - Dispatch J after H and I pass. The owner controls all live checks.
 - If H disproves an assumption, pause only the affected adapter. The coordinator updates the shared contract first, then affected agents rebase and rerun tests.
 
-For the first code review, supply the baseline SHA, integrated SHA, task handoffs and test output. See [review gates](REVIEW.md).
+For the first code review, supply the baseline SHA, integrated SHA, task handoffs and test output. See [review gates](review.md).

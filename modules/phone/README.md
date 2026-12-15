@@ -5,6 +5,7 @@ Task G owns outbound phone delivery for the `notify` member of `Ports`.
 ## Public surface
 
 - `create({ transport, resolveReviewLink, config, store, timeoutMs })` returns `{ notify }`.
+- Named export `notify(jobId, digest)` is the offline fail-closed default: it validates inputs and rejects with `unconfigured`, with no network access.
 - `notify(jobId, digest)` resolves an opaque review reference, validates it, sends one generic ready message and records an acknowledgement per job id and digest.
 - `createFileStore({ root })` is an optional durable acknowledgement store. The default store is in memory per instance.
 - `PhoneError` carries a short stable `code`.

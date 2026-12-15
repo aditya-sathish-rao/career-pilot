@@ -824,6 +824,65 @@ test('numbered and en-dash period list items are not dropped', async () => {
   assert.equal(enDashRust.decision, 'hold')
 })
 
+test('period-delimited list siblings without newlines are not dropped', async () => {
+  const siblingProfile = structuredClone(profile)
+  siblingProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services in production.'}
+  )
+  siblingProfile.resumes.backend.push('p2', 'p3')
+
+  const inlineBulletJob = {
+    ...jobs[1], id:'demo:34', title:'Software Engineer',
+    description:'Qualifications:\n- 5+ years professional Rust experience. - Kubernetes in production.'
+  }
+  const inlineBullet = await match(siblingProfile, inlineBulletJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the inline Kubernetes bullet.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(inlineBullet.decision, 'hold')
+  const inlineBulletBoth = await match(siblingProfile, inlineBulletJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(inlineBulletBoth.decision, 'draft')
+
+  const inlineNumberedJob = {
+    ...jobs[1], id:'demo:35', title:'Software Engineer',
+    description:'Requires professional Rust experience:\n1. Rust services. 2. Kubernetes in production.'
+  }
+  const inlineNumbered = await match(siblingProfile, inlineNumberedJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the inline numbered Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(inlineNumbered.decision, 'hold')
+
+  const plainLineJob = {
+    ...jobs[1], id:'demo:36', title:'Software Engineer',
+    description:'Qualifications:\nRust experience.\nKubernetes in production. Requires five years of professional Rust experience.'
+  }
+  const plainLine = await match(siblingProfile, plainLineJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the plain-line Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(plainLine.decision, 'hold')
+  const plainLineBoth = await match(siblingProfile, plainLineJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(plainLineBoth.decision, 'draft')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

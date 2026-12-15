@@ -239,35 +239,48 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
   const protectedText = job.description.replace(/([A-Za-z0-9])\.([A-Za-z0-9])/g, '$1\u001f$2')
   const parts = protectedText.split(/([.!?;\n]+)/)
   let current: Set<string> | null = null
+  let inList = false
   let listItemPending = false
   for (let index = 0; index < parts.length; index += 1) {
     if (index % 2 === 1) continue
     const fragment = (parts[index] ?? '').replace(/\u001f/g, '.')
+    const trimmed = fragment.trim()
     const delimiter = index > 0 ? parts[index - 1] : ''
-    const afterNewline = /\n/.test(delimiter)
-    const numberMarker = afterNewline && current !== null && /^\s*\d+\s*$/.test(fragment)
-    const listContinuation = current !== null && (
-      listItemPending || numberMarker || (afterNewline && (
-        /^\s*[-*\u2022\u2013\u2014]/.test(fragment) ||
-        /^\s*\d+\s*[.)]\s+/.test(fragment)
-      ))
-    )
-    const continuation = listContinuation ||
-      (current !== null && /[;\n]/.test(delimiter) && !/[.!?]/.test(delimiter))
+    const bulletStart = /^[-*\u2022\u2013\u2014]/.test(trimmed)
+    const numberedStart = /^\d+\s*[.)]\s+/.test(trimmed)
+    const numberMarker = current !== null && (inList || /\n/.test(delimiter)) && /^\d+$/.test(trimmed)
+    const pendingBody = listItemPending
     const qualifies = PROFESSIONAL_PATTERN.test(fragment) || YEAR_PATTERN.test(fragment) ||
       MANDATORY_PATTERN.test(fragment) || QUALIFICATION_PATTERN.test(fragment)
+    const sentenceBoundary = /[.!?]/.test(delimiter)
+    const newlineContinuation = current !== null && /[;\n]/.test(delimiter) && !sentenceBoundary
+    const listStart = bulletStart || numberedStart
+    let continuation = false
+    if (current !== null) {
+      if (pendingBody || numberMarker) continuation = true
+      else if (listStart) continuation = true
+      else if (inList && !(qualifies && sentenceBoundary)) continuation = true
+      else if (newlineContinuation) continuation = true
+    }
     if (!continuation && !qualifies) {
       current = null
+      inList = false
       listItemPending = false
       continue
     }
     const terms = relevanceTerms(fragment.replace(YEAR_PATTERN, ' '))
-    listItemPending = numberMarker
+    const headerColon = qualifies && /:\s*$/.test(trimmed)
     if (continuation && current !== null) {
       for (const term of terms) current.add(term)
     } else {
       current = new Set(terms)
       sets.push(current)
+    }
+    listItemPending = numberMarker
+    if (listStart || numberMarker || pendingBody || headerColon || (continuation && newlineContinuation)) {
+      inList = true
+    } else if (!continuation) {
+      inList = false
     }
   }
   return sets

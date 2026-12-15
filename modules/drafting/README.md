@@ -1,0 +1,71 @@
+# Drafting module
+
+Task D implements the `draft` port from `contracts/v1.ts`. It turns selected
+profile evidence into grounded resume, letter and answer claims, renders the kit
+with an injected renderer, hashes the exact PDF bytes and persists the artifact
+privately. It performs no network I/O and never invokes a remote provider.
+
+## Exports
+
+- `draft(profile, job, match, local, feedback, options?)` - named port member.
+  Without injected options it fails closed with `unconfigured`.
+- `create(options)` - returns `{ draft }` with renderer, storage root, questions,
+  local voice samples and optional humanizer bound. Use this for the `Ports`
+  subset.
+- `artifactPath(root, jobId, pdfSha256)` - deterministic private artifact path.
+- `DraftError` - thrown error with a short `code` string.
+- Types `RenderInput`, `Renderer`, `DraftOutput`, `Humanizer`, `DraftingOptions`.
+
+## Options
+
+- `renderer: ({ job, resume, letter, answers }) => Uint8Array | Promise<Uint8Array>`
+  required. It must return non-empty PDF bytes beginning with `%PDF-`.
+- `artifactsRoot: string` required absolute private directory.
+- `questions?: string[]` application questions. Each appears in `Kit.answers`,
+  with `answer: null` when the model omits it or returns `null`.
+- `voiceSamples?: { cv?: string[], letter?: string[] }` synthetic local writing
+  samples sent only to the local `draft` model call. They are never sent to the
+  humanizer, renderer or any remote transport.
+- `humanize?: (draft, evidence) => DraftOutput | Promise<DraftOutput>` optional
+  local-only pass. It runs before rendering and its result is fully revalidated.
+  It never receives raw voice samples.
+
+## Local model contract
+
+`local('draft', input)` receives the role, ordered selected evidence, resume
+order, Career-Ops-style writing guidance (formal CV claims and personal letters),
+local voice samples, feedback and questions as untrusted data fields. It must
+return:
+
+```text
+{
+  resume: [{ text: string, "evidence-ids": string[] }],
+  letter: [{ text: string, "evidence-ids": string[] }],
+  answers: [{ question: string, answer: Claim | null }]
+}
+```
+
+Only evidence IDs selected by the match and present in the resume order may be
+cited. Claims are rejected with `unknown-evidence`, `unsupported-number`
+(digits or number words absent from cited evidence) or
+`altered-employment-level` (claiming project or professional level beyond the
+cited evidence). Resume claims are normalized to one formal line; letter and
+answer text keep paragraphs. Control characters and empty text are rejected.
+
+## Persistence and invalidation
+
+Artifacts are content addressed at
+`<artifactsRoot>/<sha256(job-id)>/<pdf-sha256>.pdf`. The root and job directory
+are mode `0700`; files are written atomically in the same directory with mode
+`0600`. Existing identical bytes are reused; different bytes at the same hash
+path fail with `artifact-conflict`. Changed renderer bytes produce a new hash
+and a new immutable artifact, invalidating the prior version.
+
+## Error codes
+
+`unconfigured`, `invalid-options`, `invalid-artifacts-root`, `invalid-profile`,
+`invalid-job`, `invalid-match`, `match-not-draft`, `invalid-resume`,
+`unknown-evidence`, `no-evidence`, `invalid-feedback`, `invalid-model-output`,
+`invalid-claim`, `unknown-question`, `unsupported-number`,
+`altered-employment-level`, `invalid-renderer-output`, `artifact-conflict`,
+`artifact-persist-failed`.

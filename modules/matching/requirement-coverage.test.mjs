@@ -55,6 +55,35 @@ test('company and benefits prose do not become qualifications, later requirement
   assert.equal(await decision(more,[rust,k8s]),'draft')
 })
 
+for (const header of ['You will bring', "What you'll bring:", "You'll bring:", 'What you bring:']) {
+  test('requirement header after excluded section counts for '+header, async () => {
+    const description = 'About us:\nWe make bicycles.\n'+header+' Kubernetes in production.\n'+prefix
+    assert.equal(await decision(description,[rust]),'hold')
+    assert.equal(await decision(description,[rust,k8s]),'draft')
+  })
+}
+
+test('requirement header alone after excluded section counts following items', async () => {
+  const description = "About us:\nWe make bicycles.\nYou'll bring:\nKubernetes in production.\n"+prefix
+  assert.equal(await decision(description,[rust]),'hold')
+  assert.equal(await decision(description,[rust,k8s]),'draft')
+})
+
+for (const header of ['About us','Benefits','Perks','How to apply','What we offer']) {
+  test('inline excluded section does not become qualifications for '+header, async () => {
+    const description = prefix+'\n'+header+': Annual team trips and flexible hours are included.'
+    assert.equal(await decision(description,[rust]),'draft')
+    const more = description+'\nRequirements:\nKubernetes in production.'
+    assert.equal(await decision(more,[rust]),'hold')
+    assert.equal(await decision(more,[rust,k8s]),'draft')
+  })
+}
+
+test('period-terminated excluded header does not become qualifications', async () => {
+  const description = prefix+'\nBenefits.\nAnnual team trips and flexible hours are included.'
+  assert.equal(await decision(description,[rust]),'draft')
+})
+
 test('soft skill wording cannot hide a technical term', async () => {
   const description = prefix+' Strong Kubernetes skills.'
   assert.equal(await decision(description,[rust]),'hold')

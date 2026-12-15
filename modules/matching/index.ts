@@ -173,6 +173,8 @@ const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|mi
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
 const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
 const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b/i
+const REQUIREMENT_HEADER_PATTERN = /^(?:what\s+you(?:'ll|\s+will)?\s+bring|you(?:'ll|\s+will)\s+bring|your\s+background)\b/i
+const EXCLUDED_SECTION_PATTERN = /^(?:about\s+us|about\s+the\s+company|benefits|perks|how\s+to\s+apply|what\s+we\s+offer)\s*(?::|[.!?]?$)/i
 
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`
@@ -193,7 +195,7 @@ function relevanceTerms(text:string): Set<string> {
     .replace(/\b(?:e\.g|i\.e)\./gi, ' ')
     .replace(/^(?:(?:[Ss]tep\s+)?\d+[a-z]?[.):]|\(\d+\)|[a-z][.)]|[ivx]+\.)(?=\s|$|[A-Z])/u, ' ')
     .toLowerCase()
-    .replace(/^(?:what you bring|you will bring|your background)\b/, ' ')
+    .replace(REQUIREMENT_HEADER_PATTERN, ' ')
   const terms = new Set<string>()
   for (const token of normalized.match(/\p{L}[\p{L}\p{M}\d]*(?:\.[\p{L}\d]+)*(?:\+\+|#)?/gu) ?? []) {
     if (!GRAMMAR.has(token) && !MANDATORY_PATTERN.test(token) && !QUALIFICATION_PATTERN.test(token)) terms.add(token)
@@ -209,8 +211,8 @@ function requirementTerms(description:string): Set<string> {
     const line = part.trim()
     if (/\bn\+?\s*(?:years?|yrs?)\b/i.test(line)) return new Set()
     const explicit = MANDATORY_PATTERN.test(line) || QUALIFICATION_PATTERN.test(line) || YEAR_PATTERN.test(line)
-    if (explicit || /^(?:what you bring|your background)\b/i.test(line)) outsideRequirements = false
-    else if (/^(?:about us|about the company|benefits|perks|how to apply|what we offer)\s*:?$/i.test(line)) outsideRequirements = true
+    if (EXCLUDED_SECTION_PATTERN.test(line)) outsideRequirements = true
+    else if (explicit || REQUIREMENT_HEADER_PATTERN.test(line)) outsideRequirements = false
     if (outsideRequirements) continue
     if (!explicit) {
       if (/^(?:ignore|disregard) (?:all |any )?(?:previous|prior) instructions\b/i.test(line)) continue

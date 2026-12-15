@@ -943,6 +943,59 @@ test('lettered, colon-numbered and plus list items are not dropped', async () =>
   assert.equal(plusBoth.decision, 'draft')
 })
 
+test('needed fragments and lettered markers after prose are not dropped', async () => {
+  const neededProfile = structuredClone(profile)
+  neededProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services in production.'}
+  )
+  neededProfile.resumes.backend.push('p2', 'p3')
+
+  const neededJob = {
+    ...jobs[1], id:'demo:40', title:'Software Engineer',
+    description:'Requires five years of professional experience with Rust. Kubernetes is needed.'
+  }
+  const neededRust = await match(neededProfile, neededJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the needed Kubernetes fragment.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(neededRust.decision, 'hold')
+  assert.equal(neededRust.reason, 'uncertain-mandatory-requirement')
+  const neededBoth = await match(neededProfile, neededJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(neededBoth.decision, 'draft')
+
+  const letteredAfterProseJob = {
+    ...jobs[1], id:'demo:41', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. Our team values great communication. a. Kubernetes in production.'
+  }
+  const letteredAfterProse = await match(neededProfile, letteredAfterProseJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the lettered Kubernetes item after prose.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(letteredAfterProse.decision, 'hold')
+
+  const compactLetteredJob = {
+    ...jobs[1], id:'demo:42', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience. a.Kubernetes in production.'
+  }
+  const compactLettered = await match(neededProfile, compactLetteredJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the compact lettered Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(compactLettered.decision, 'hold')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

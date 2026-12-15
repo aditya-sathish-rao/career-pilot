@@ -169,7 +169,7 @@ function held(reason:string): Match {
   return {decision:'hold', reason, 'resume-id':null, 'evidence-ids':[]}
 }
 
-const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|essential|critical|crucial|necessary)\b/i
+const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|needs?|needed|essential|critical|crucial|necessary)\b/i
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
 const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
 const PROFESSIONAL_PATTERN = new RegExp(`\\b(?:professional|commercial|industry|paid|full[- ]time|employment)\\b|${YEAR_PATTERN.source}`, 'i')
@@ -221,7 +221,7 @@ const RELEVANCE_STOPWORDS = new Set([
   'contract','contracts','contracting','permanent','temporary','freelance','part','onsite','mid',
   'level','entry','internship','apprenticeship','leading','labs','lab','group','division','unit',
   'testing','test','tests','tested','validation','verify','verifying','debugging','troubleshooting',
-  'qualification','qualifications','essential','critical','crucial','necessary'
+  'qualification','qualifications','essential','critical','crucial','necessary','bachelor','degree'
 ])
 
 function relevanceTerms(text:string): Set<string> {
@@ -247,11 +247,12 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
     const trimmed = fragment.trim()
     const delimiter = index > 0 ? parts[index - 1] : ''
     const bulletStart = /^[-+*\u2022\u2013\u2014]/.test(trimmed)
-    const numberedStart = /^(?:\d+\s*[:.)]|\(\s*[A-Za-z\d]\s*\)|[A-Za-z]\s*\))\s+/.test(trimmed)
+    const numberedStart = /^(?:\d+\s*[:.)]|[A-Za-z]\s*[.)]|\(\s*[A-Za-z\d]\s*\))\s*/.test(trimmed)
     const markerOnly = /^(?:\d+|[A-Za-z]|\(\s*[A-Za-z\d]\s*\))$/.test(trimmed) || /^\d+\s*:$/.test(trimmed)
-    const numberMarker = markerOnly && (current !== null || inList || /\n/.test(delimiter))
+    const numberMarker = markerOnly
     const pendingBody = listItemPending
-    const qualifies = PROFESSIONAL_PATTERN.test(fragment) || YEAR_PATTERN.test(fragment) ||
+    const inListBefore = inList
+    const qualifies = PROFESSIONAL_PATTERN.test(fragment) ||
       MANDATORY_PATTERN.test(fragment) || QUALIFICATION_PATTERN.test(fragment)
     const sentenceBoundary = /[.!?]/.test(delimiter)
     const newlineContinuation = current !== null && /[;\n]/.test(delimiter) && !sentenceBoundary
@@ -281,7 +282,7 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
     if (listStart || numberMarker || pendingBody || headerColon || (continuation && newlineContinuation)) {
       inList = true
     } else if (!continuation) {
-      inList = false
+      inList = inListBefore || headerColon
     }
   }
   return sets

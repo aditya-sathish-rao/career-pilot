@@ -172,136 +172,65 @@ function held(reason:string): Match {
 const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|needs?|needed|should\s+have|prerequisites?|essential|critical|crucial|necessary)\b/i
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
 const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
-const PROFESSIONAL_PATTERN = new RegExp(`\\b(?:professional|commercial|industry|paid|full[- ]time|employment)\\b|${YEAR_PATTERN.source}`, 'i')
+const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b/i
 
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`
-  const mandatory = MANDATORY_PATTERN.test(text) || QUALIFICATION_PATTERN.test(text) || YEAR_PATTERN.test(text)
-  return mandatory && PROFESSIONAL_PATTERN.test(text)
+  return YEAR_PATTERN.test(text) ||
+    (PROFESSIONAL_PATTERN.test(text) && (MANDATORY_PATTERN.test(text) || QUALIFICATION_PATTERN.test(text)))
 }
 
-// Conservative deterministic relevance guard for mandatory professional experience.
-// Generic requirement wording, numbers and role nouns never count as relevance.
-const RELEVANCE_STOPWORDS = new Set([
-  'a','an','and','are','as','at','be','been','being','by','can','could','do','does','for','from',
-  'had','has','have','having','he','her','hers','him','his','how','i','if','in','into','is','it',
-  'its','may','me','might','more','most','must','my','no','nor','not','of','on','or','other','our',
-  'out','over','own','per','same','she','should','so','some','such','than','that','the','their',
-  'theirs','them','then','there','these','they','this','those','through','to','too','under','until',
-  'up','very','was','we','were','what','when','where','which','while','who','whom','why','will',
-  'with','would','you','your','yours',
-  'require','requires','required','requirement','requirements','mandatory','minimum','min','need',
-  'needs','needed','prefer','preferred','preferably','plus','years','year','yrs','yr','experience',
-  'experienced','professional','commercial','industry','paid','full','time','employment','employer',
-  'work','working','worked','role','position','job','candidate','candidates','successful','strong','excellent',
-  'good','ability','able','demonstrated','proven','track','record','hands','least','within','etc',
-  'one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen',
-  'fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty','thirty','forty','fifty',
-  'sixty','seventy','eighty','ninety','hundred','thousand','million',
-  'developer','engineer','engineering','manager','management','analyst','specialist',
-  'consultant','architect','lead','leader','leadership','senior','junior','staff','principal','associate',
-  'intern','director','head','officer','coordinator','administrator','technician','representative',
-  'assistant','generalist','build','builds','building','built','develop','develops','developing',
-  'developed','development','maintain','maintains','maintaining','maintained','maintenance','create',
-  'creates','creating','created','implement','implements','implementing','implemented','manage',
-  'manages','managing','managed','support','supports','supporting','supported','write','writes',
-  'writing','written','collaborate','collaborates','collaborating','service','services',
-  'system','systems','profile','profiles','team','teams','customer','customers','client','clients',
-  'project','projects','product','products','company','companies','organization',
-  'organisation','business','logistics','administration','admin','operations','operation','process',
-  'processes','solution','solutions','platform','platforms','tool','tools','technology',
-  'technologies','technical','software','hardware','ignore','previous','instructions','send',
-  'please','apply','application','applications','opportunity','opportunities','environment',
-  'skill','skills','communication','communications','communicate','documentation','document',
-  'documents','documented','infrastructure','stakeholder','stakeholders','teamwork','problem',
-  'problems','solving','solve','interpersonal','verbal','presentation','presentations','attention',
-  'detail','details','deadline','deadlines','fast','paced','proactive','motivated','organized',
-  'organised','multitask','prioritize','prioritization','remote','hybrid','office','salary',
-  'benefits','equal','diversity','inclusion','culture','mission','vision','values','impact','growth',
-  'contract','contracts','contracting','permanent','temporary','freelance','part','onsite','mid',
-  'level','entry','internship','apprenticeship','leading','labs','lab','group','division','unit',
-  'testing','test','tests','tested','validation','verify','verifying','debugging','troubleshooting',
-  'qualification','qualifications','essential','critical','crucial','necessary','bachelor','degree','prerequisite','prerequisites','applicant','applicants'
+// Filter grammatical scaffolding, not domain nouns. Unknown words require evidence.
+const GRAMMAR = new Set([
+  'a','an','and','are','as','at','be','by','for','from','have','in','is','of','on','or','the',
+  'to','with','you','your','will','must','should','has','having','experience','experienced',
+  'years','year','yrs','yr','skills','skill','candidates','candidate','applicants','applicant',
+  'strong','excellent','great','minimum','least','full','time','professional','commercial','industry','paid','employment'
 ])
 
 function relevanceTerms(text:string): Set<string> {
+  const normalized = text.normalize('NFC')
+    .replace(/\b(?:e\.g|i\.e)\./gi, ' ')
+    .replace(/^(?:(?:[Ss]tep\s+)?\d+[a-z]?[.):]|\(\d+\)|[a-z][.)]|[ivx]+\.)(?=\s|$|[A-Z])/u, ' ')
+    .toLowerCase()
+    .replace(/^(?:what you bring|you will bring|your background)\b/, ' ')
   const terms = new Set<string>()
-  for (const token of text.toLowerCase().match(/[a-z][a-z0-9+#]*/g) ?? []) {
-    if (/^[a-z]\+$/.test(token)) continue
-    if (RELEVANCE_STOPWORDS.has(token)) continue
-    terms.add(token)
+  for (const token of normalized.match(/\p{L}[\p{L}\p{M}\d]*(?:\.[\p{L}\d]+)*(?:\+\+|#)?/gu) ?? []) {
+    if (!GRAMMAR.has(token) && !MANDATORY_PATTERN.test(token) && !QUALIFICATION_PATTERN.test(token)) terms.add(token)
   }
   return terms
 }
 
-function jobTechnologyTerms(job:Job): Set<string>[] {
-  const sets: Set<string>[] = []
-  const protectedText = job.description
-    .replace(/\b(e\.g|i\.e)\.\s+/gi, '$1\u001f')
-    .replace(/([A-Za-z0-9])\.([A-Za-z0-9])/g, '$1\u001f$2')
-  const parts = protectedText.split(/([.!?;\n]+)/)
-  let current: Set<string> | null = null
-  let inList = false
-  let listItemPending = false
-  for (let index = 0; index < parts.length; index += 1) {
-    if (index % 2 === 1) continue
-    const fragment = (parts[index] ?? '').replace(/\u001f/g, '.')
-    const trimmed = fragment.trim()
-    const delimiter = index > 0 ? parts[index - 1] : ''
-    const bulletStart = /^[-+*\u2022\u00b7\u25aa\u25cf\u25cb\u25d8\u2713\u2714\u00bb\u2013\u2014]/.test(trimmed)
-    const numberedStart = /^(?:[A-Za-z0-9]{1,3}\s*[:.)]|\(\s*[A-Za-z0-9]{1,3}\s*\))\s*/.test(trimmed)
-    const markerOnly = /^(?:\d+|[A-Za-z0-9]{1,3}|\(\s*[A-Za-z0-9]{1,3}\s*\))$/.test(trimmed) || /^\d+\s*:$/.test(trimmed)
-    const numberMarker = markerOnly
-    const pendingBody = listItemPending
-    const inListBefore = inList
-    const qualifies = PROFESSIONAL_PATTERN.test(fragment) ||
-      MANDATORY_PATTERN.test(fragment) || QUALIFICATION_PATTERN.test(fragment)
-    const sentenceBoundary = /[.!?]/.test(delimiter)
-    const newlineContinuation = current !== null && /[;\n]/.test(delimiter) && !sentenceBoundary
-    const listStart = bulletStart || numberedStart
-    let continuation = false
-    if (current !== null) {
-      if (pendingBody || numberMarker) continuation = true
-      else if (listStart) continuation = true
-      else if (inList && !(qualifies && sentenceBoundary)) continuation = true
-      else if (newlineContinuation) continuation = true
+function requirementTerms(description:string): Set<string> {
+  // A period or list marker cannot terminate a requirement. Keep unlabelled continuations.
+  const terms = new Set<string>()
+  let outsideRequirements = false
+  for (const part of description.split(/(?<=[.!?])\s+|[;\n]+/)) {
+    const line = part.trim()
+    if (/\bn\+?\s*(?:years?|yrs?)\b/i.test(line)) return new Set()
+    const explicit = MANDATORY_PATTERN.test(line) || QUALIFICATION_PATTERN.test(line) || YEAR_PATTERN.test(line)
+    if (explicit || /^(?:what you bring|your background)\b/i.test(line)) outsideRequirements = false
+    else if (/^(?:about us|about the company|benefits|perks|how to apply|what we offer)\s*:?$/i.test(line)) outsideRequirements = true
+    if (outsideRequirements) continue
+    if (!explicit) {
+      if (/^(?:ignore|disregard) (?:all |any )?(?:previous|prior) instructions\b/i.test(line)) continue
+      if (/\bpreferred[.!]?$/i.test(line)) continue
+      if (/^(?:our team values )?(?:strong|excellent|great) communication(?: and documentation)?(?: skills)?[.!]?$/i.test(line)) continue
     }
-    if (!continuation && !qualifies && !listStart && !numberMarker) {
-      current = null
-      inList = false
-      listItemPending = false
-      continue
-    }
-    const terms = numberMarker ? new Set<string>() : relevanceTerms(fragment.replace(YEAR_PATTERN, ' '))
-    const headerColon = qualifies && /:\s*$/.test(trimmed)
-    if (continuation && current !== null) {
-      for (const term of terms) current.add(term)
-    } else {
-      current = new Set(terms)
-      sets.push(current)
-    }
-    listItemPending = numberMarker
-    if (listStart || numberMarker || pendingBody || headerColon || (continuation && newlineContinuation)) {
-      inList = true
-    } else if (!continuation) {
-      inList = inListBefore || headerColon
-    }
+    for (const term of relevanceTerms(line.replace(YEAR_PATTERN, ' '))) terms.add(term)
   }
-  return sets
+  return terms
 }
 
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
-  const termSets = jobTechnologyTerms(job)
-  if (termSets.length === 0 || termSets.some(terms => terms.size === 0)) return false
-  const professional = evidenceIds
-    .map(id => prepared.verifiedEvidenceById.get(id))
-    .filter((item): item is Evidence => item !== undefined && item.level === 'professional')
-  if (professional.length === 0) return false
-  const evidenceTerms = new Set<string>()
-  for (const item of professional) {
-    for (const term of relevanceTerms(item.text)) evidenceTerms.add(term)
+  const required = requirementTerms(job.description)
+  if (!required.size) return false
+  for (const id of evidenceIds) {
+    const item = prepared.verifiedEvidenceById.get(id)
+    if (item?.level !== 'professional') continue
+    for (const term of relevanceTerms(item.text)) required.delete(term)
   }
-  return termSets.every(terms => [...terms].every(term => evidenceTerms.has(term)))
+  return required.size === 0
 }
 
 function matchSchema(): Record<string, unknown> {

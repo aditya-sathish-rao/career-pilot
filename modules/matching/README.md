@@ -14,20 +14,17 @@ Exports `match(profile, job, local)` from `index.ts` and `createLocal(options)`.
 It returns `hold` for malformed output, invented or ineligible resume and evidence IDs, evidence
 outside the chosen resume, or a mandatory professional-experience requirement that cited evidence
 does not support. Project and learning evidence never satisfy a mandatory professional
-requirement. Professional evidence must also be relevant: a deterministic conservative check
-counts terms from requirement fragments of the description (professional, year, mandatory -
-including essential, critical, crucial, necessary or bare must - or qualification sentences,
-including semicolon and newline continuations and period-terminated bullet, numbered and en-dash list items of such a sentence). No fragment term is silently
-dropped for being absent from skill vocabulary: every term of every such fragment must appear in
-cited professional evidence, so a term the candidate does not support holds the match closed. Job
-titles alone do not create relevance terms, and there is no matched-skill fallback. If a requirement
-fragment yields no meaningful terms, the guard holds closed. Numeric tokens such as `5+`, generic listing prose outside requirement
-sentences, skill titles, generic role nouns, requirement wording, common verbs and soft-skill or
-boilerplate terms do not count as relevance. Qualification headers and bare year expectations trigger
-the same mandatory professional guard. If no meaningful requirement terms can be established, the
-requirement holds closed with `uncertain-mandatory-requirement` even when cited evidence is
-professional; relevant professional evidence still allows `draft` when the requirement names a
-technology that an eligible skill also names. Operational model errors other than invalid output
+requirement. The guard checks coverage across cited professional records only.
+It keeps unlabelled lines and bullet continuations by default, even after periods. Explicit
+company and benefits sections are excluded until another requirement begins. Grammar and
+list formatting are discarded while domain words and names like C++, C# and Node.js remain.
+No usable terms or an uncovered term produces `uncertain-mandatory-requirement`.
+
+This is a conservative word-coverage check. Unstructured prose and synonyms can cause holds.
+A draft still needs owner review for meaning, negation, dates, years of experience and whether
+the terms describe the same work. Shared words cannot establish these facts.
+
+Operational model errors other than invalid output
 propagate with a short `code`.
 
 ## Local model

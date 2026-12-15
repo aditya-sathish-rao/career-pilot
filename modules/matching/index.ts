@@ -171,10 +171,10 @@ function held(reason:string): Match {
 
 const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|needs?|needed|should\s+have|prerequisites?|essential|critical|crucial|necessary)\b/i
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
-const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
+const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?[\s\-\u2010-\u2015]*(?:years?|yrs?)\b/i
 const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b/i
-const REQUIREMENT_HEADER_PATTERN = /^(?:what\s+you(?:'ll|\s+will)?\s+bring|you(?:'ll|\s+will)\s+bring|your\s+background)\b/i
-const EXCLUDED_SECTION_PATTERN = /^(?:about\s+us|about\s+the\s+company|benefits|perks|how\s+to\s+apply|what\s+we\s+offer)\s*(?::|[.!?]?$)/i
+const REQUIREMENT_HEADER_PATTERN = /^[^\p{L}]*?(?:what\s+you(?:['\u2019]ll|\s+will)?\s+bring|you(?:['\u2019]ll|\s+will)\s+bring|your\s+background)\b/iu
+const EXCLUDED_SECTION_PATTERN = /^[^\p{L}]*?(?:about\s+us|about\s+the\s+company|benefits|perks|how\s+to\s+apply|what\s+we\s+offer)\s*(?::|[.!?]?$)/iu
 
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`
@@ -187,7 +187,7 @@ const GRAMMAR = new Set([
   'a','an','and','are','as','at','be','by','for','from','have','in','is','of','on','or','the',
   'to','with','you','your','will','must','should','has','having','experience','experienced',
   'years','year','yrs','yr','skills','skill','candidates','candidate','applicants','applicant',
-  'strong','excellent','great','minimum','least','full','time','professional','commercial','industry','paid','employment'
+  'strong','excellent','great','minimum','least','full','time','professional','commercial','industry','paid','employment','background'
 ])
 
 function relevanceTerms(text:string): Set<string> {

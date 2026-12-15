@@ -170,11 +170,14 @@ function held(reason:string): Match {
 }
 
 const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have)\b/i
+const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
+const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
 const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b|\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
 
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`
-  return MANDATORY_PATTERN.test(text) && PROFESSIONAL_PATTERN.test(text)
+  const mandatory = MANDATORY_PATTERN.test(text) || QUALIFICATION_PATTERN.test(text) || YEAR_PATTERN.test(text)
+  return mandatory && PROFESSIONAL_PATTERN.test(text)
 }
 
 // Conservative deterministic relevance guard for mandatory professional experience.
@@ -214,7 +217,9 @@ const RELEVANCE_STOPWORDS = new Set([
   'problems','solving','solve','interpersonal','verbal','presentation','presentations','attention',
   'detail','details','deadline','deadlines','fast','paced','proactive','motivated','organized',
   'organised','multitask','prioritize','prioritization','remote','hybrid','office','salary',
-  'benefits','equal','diversity','inclusion','culture','mission','vision','values','impact','growth'
+  'benefits','equal','diversity','inclusion','culture','mission','vision','values','impact','growth',
+  'contract','contracts','contracting','permanent','temporary','freelance','part','onsite','mid',
+  'level','entry','internship','apprenticeship','leading','labs','lab','group','division','unit'
 ])
 
 function skillTerms(skill:Skill): Set<string> {
@@ -227,8 +232,8 @@ function skillTerms(skill:Skill): Set<string> {
 
 function relevanceTerms(text:string): Set<string> {
   const terms = new Set<string>()
-  for (const token of text.toLowerCase().match(/[a-z0-9][a-z0-9+#]*/g) ?? []) {
-    if (/^[0-9]+$/.test(token)) continue
+  for (const token of text.toLowerCase().match(/[a-z][a-z0-9+#]*/g) ?? []) {
+    if (/^[a-z]\+$/.test(token)) continue
     if (RELEVANCE_STOPWORDS.has(token)) continue
     terms.add(token)
   }
@@ -237,20 +242,23 @@ function relevanceTerms(text:string): Set<string> {
 
 function jobTechnologyTerms(job:Job, vocabulary:Set<string>): Set<string> {
   const terms = new Set<string>()
-  const collect = (text:string, allowRequirementProse:boolean): void => {
-    for (const match of text.matchAll(/[A-Za-z0-9][A-Za-z0-9+#]*/g)) {
+  const collect = (text:string, isTitle:boolean): void => {
+    for (const match of text.matchAll(/[A-Za-z][A-Za-z0-9+#]*/g)) {
       const raw = match[0]
       const token = raw.toLowerCase()
-      if (/^[0-9]+$/.test(token)) continue
+      if (/^[a-z]\+$/.test(token)) continue
       if (RELEVANCE_STOPWORDS.has(token)) continue
-      const techSignal = vocabulary.has(token) || /[A-Z]/.test(raw) || /[0-9+#]/.test(token)
-      if (allowRequirementProse || techSignal) terms.add(token)
+      const before = text.slice(0, match.index ?? 0)
+      const sentenceStart = !isTitle && before.trim().length === 0
+      const internalSignal = /[A-Z]/.test(raw.slice(1)) || /[0-9+#]/.test(token)
+      const leadingCapital = /^[A-Z]/.test(raw) && !sentenceStart
+      const techSignal = vocabulary.has(token) || internalSignal || leadingCapital
+      if (techSignal) terms.add(token)
     }
   }
-  collect(job.title, false)
+  collect(job.title, true)
   for (const sentence of job.description.split(/[.!?;\n]+/)) {
-    const requirement = MANDATORY_PATTERN.test(sentence) || PROFESSIONAL_PATTERN.test(sentence)
-    collect(sentence, requirement)
+    collect(sentence, false)
   }
   return terms
 }

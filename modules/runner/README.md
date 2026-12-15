@@ -71,11 +71,13 @@ through `kit['pdf-sha256']`.
 3. Resume durable stages and skip finished versions (same job and profile fingerprints and
    finished history state). A changed job listing or changed artifact on disk invalidates a
    pending-owner or reviewed version to `selected`; an approved changed version moves to `held`;
-   `applied` never reopens automatically. A changed profile fingerprint re-evaluates affected
-   non-terminal jobs through match and draft: pending-owner, reviewed or drafted versions are
-   invalidated to `selected` with a `profile-changed` transition; held and skipped jobs reopen to
-   `found` with a null digest and re-evaluate; rejected history stays closed; approved versions
-   are never mutated by profile changes.
+   `applied` never reopens automatically. Each job records a dependency fingerprint over the
+   profile inputs its match, draft and exclusion paths consume (relevant enabled skills, their
+   resume orders, cited evidence and job-matching exclusions). A changed dependency re-evaluates
+   only affected jobs through match and draft: pending-owner, reviewed or drafted versions are
+   invalidated to `selected` with a `profile-changed` transition; affected held and skipped jobs
+   reopen to `found` with a null digest and re-evaluate; unaffected jobs preserve state, history,
+   attempts and feedback; rejected history stays closed; approved versions are never mutated.
 4. Persist `found`, match, persist `skip`/`hold`/`selected`. Finish the match before drafting.
 5. Draft, read the rendered PDF, validate completeness (known cited evidence, job id, no
    unanswered required question, at least one resume claim), persist immutable artifacts, then
@@ -106,8 +108,9 @@ transport and a fake opt-in judge. Covered behavior: manual default with one del
 one hold and one skip; zero judge calls; artifact and digest persistence; duplicate prevention
 on rerun; restart recovery after an interrupt following drafting; lock failure and release in
 `finally`; runner-level digest/approval stale rejection and approved distinct from applied;
-changed-artifact and tampered-PDF requeue with successful redraft; changed profile evidence and
-skills re-evaluating pending-owner artifacts; profile changes reopening held and skipped jobs to
+changed-artifact and tampered-PDF requeue with successful redraft; per-job dependency-scoped
+profile changes re-evaluating only affected pending-owner artifacts while unrelated profile edits
+leave job history and held judge attempts intact; affected held and skipped jobs reopening to
 `found` and lifting holds or exclusions; rejected history staying closed and approved versions
 staying immutable; legacy or unscanned checkpoint entries with a null profile fingerprint
 remaining readable; opt-in judge pass; revision feedback; revision-limit exhaustion after three

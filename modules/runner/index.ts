@@ -244,6 +244,17 @@ const jobCopy = (job: Job): Job => ({
 const jobFingerprint = (job: Job): string =>
   sha256Hex(Buffer.from(canonicalJson(jobCopy(job)), 'utf8'))
 
+const normalizePhrase = (value: string): string =>
+  value.trim().toLowerCase().replace(/\s+/g, ' ')
+
+const hasPhrase = (text: string, phrase: string): boolean => {
+  const hay = normalizePhrase(text)
+  const needle = normalizePhrase(phrase)
+  if (needle.length === 0) return false
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(hay)
+}
+
 const blankEntry = (jobId: string, fingerprint: string, profileFingerprint: string): CheckpointJob => ({
   'job-id': jobId,
   'job-fingerprint': fingerprint,
@@ -632,7 +643,44 @@ export async function run(
     }
 
     let jobSummaries: RunnerJobSummary[] = []
-    let profileFingerprint = ''
+
+    const jobProfileDependency = (job: Job, match: StoredMatch | null): string => {
+      const text = `${job.title}\n${job.description}`
+      const matchedResumeId = match ? match['resume-id'] : null
+      const resumeIds = new Set<string>()
+      if (matchedResumeId !== null) resumeIds.add(matchedResumeId)
+      const skills = profile.skills.filter(skill => (
+        skill.enabled && (
+          skill['resume-id'] === matchedResumeId ||
+          hasPhrase(text, skill.name) ||
+          skill.titles.some(title => hasPhrase(text, title)) ||
+          skill.keywords.some(keyword => hasPhrase(text, keyword))
+        )
+      ))
+      for (const skill of skills) resumeIds.add(skill['resume-id'])
+      const skillInputs = skills
+        .map(skill => ({ ...skill }))
+        .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)))
+      const resumeInputs = [...resumeIds]
+        .filter(id => Object.hasOwn(profile.resumes, id))
+        .sort()
+        .map(id => ({ id, order: profile.resumes[id] }))
+      const citedIds = [...new Set(match ? match['evidence-ids'] : [])].sort()
+      const evidenceInputs = citedIds.map(id => {
+        const item = profile.evidence.find(entry => entry.id === id)
+        return item ? { id: item.id, level: item.level, text: item.text } : { id, missing: true }
+      })
+      const exclusions = {
+        'excluded-companies': profile['excluded-companies'].filter(value => hasPhrase(job.company, value)),
+        'excluded-titles': profile['excluded-titles'].filter(value => hasPhrase(job.title, value)),
+      }
+      return sha256Hex(Buffer.from(canonicalJson({
+        skills: skillInputs,
+        resumes: resumeInputs,
+        evidence: evidenceInputs,
+        exclusions,
+      }), 'utf8'))
+    }
 
     const summaryFor = (
       job: Job,
@@ -658,7 +706,11 @@ export async function run(
       }
     }
 
-    const saveEntry = async (): Promise<void> => {
+    const saveEntry = async (job?: Job): Promise<void> => {
+      if (job) {
+        const entry = findEntry(job.id)
+        if (entry) entry['profile-fingerprint'] = jobProfileDependency(job, entry.match)
+      }
       await saveCheckpoint(store.root, checkpoint, clock)
     }
 
@@ -675,7 +727,7 @@ export async function run(
       entry.stage = 'held'
       entry.digest = fromDigest
       entry['last-error'] = reason
-      await saveEntry()
+      await saveEntry(job)
       return summaryFor(job, decision, 'held', fromDigest, reason)
     }
 
@@ -787,7 +839,7 @@ export async function run(
         entry.stage = 'skipped'
         entry.digest = null
         entry.match = match
-        await saveEntry()
+        await saveEntry(job)
         return { ok: false, summary: summaryFor(job, 'skip', 'skipped', null, safeCode(match.reason, 'skip')) }
       }
       if (match.decision === 'hold') {
@@ -817,7 +869,7 @@ export async function run(
         entry.stage = 'held'
         entry.digest = digest
         entry['last-error'] = reason
-        await saveEntry()
+        await saveEntry(job)
         return summaryFor(job, 'error', 'held', digest, reason, version)
       }
       if (isCleanPass(review, digest)) {
@@ -825,7 +877,7 @@ export async function run(
         entry.stage = 'reviewed'
         entry.digest = digest
         entry['last-error'] = null
-        await saveEntry()
+        await saveEntry(job)
         return summaryFor(job, 'draft', 'reviewed', digest, 'review-passed', version)
       }
       const verdict = isRecord(review) ? review.verdict : null
@@ -837,10 +889,10 @@ export async function run(
         entry.feedback = feedback
         entry.match = match
         entry['last-error'] = null
-        await saveEntry()
+        await saveEntry(job)
         await appendEvent(job.id, 'drafted', 'selected', digest, 'revision-requested')
         entry.stage = 'selected'
-        await saveEntry()
+        await saveEntry(job)
         return draftAttempts(job, entry, match, attempt + 1)
       }
       const reason = verdict === 'revise'
@@ -852,7 +904,7 @@ export async function run(
       entry.stage = 'held'
       entry.digest = digest
       entry['last-error'] = reason
-      await saveEntry()
+      await saveEntry(job)
       return summaryFor(job, verdict === 'hold' || verdict === 'revise' ? 'hold' : 'error', 'held', digest, reason, version)
     }
 
@@ -882,13 +934,13 @@ export async function run(
         entry.attempt = attempt
         entry.match = match
         entry['last-error'] = null
-        await saveEntry()
+        await saveEntry(job)
         await appendEvent(job.id, 'selected', 'drafted', digest, 'drafted')
         if (mode === 'manual') {
           await appendEvent(job.id, 'drafted', 'pending-owner', digest, 'manual-review-queue')
           entry.stage = 'pending-owner'
           entry.digest = digest
-          await saveEntry()
+          await saveEntry(job)
           return summaryFor(job, 'draft', 'pending-owner', digest, 'manual-review-queue', version)
         }
         return judgeDrafted(job, entry, version, prepared.evidence, prepared.kit, attempt, match)
@@ -918,14 +970,14 @@ export async function run(
         entry.match = null
         entry.attempt = 0
         entry.feedback = []
-        await saveEntry()
+        await saveEntry(job)
         return summaryFor(job, 'requeued', 'selected', digest, 'artifact-changed')
       }
       if (mode === 'manual') {
         await appendEvent(job.id, 'drafted', 'pending-owner', digest, 'manual-review-queue')
         entry.stage = 'pending-owner'
         entry.digest = digest
-        await saveEntry()
+        await saveEntry(job)
         return summaryFor(job, 'draft', 'pending-owner', digest, 'manual-review-queue', version)
       }
       const match = entry.match
@@ -933,7 +985,7 @@ export async function run(
         const ensured = await ensureMatch(job, entry, 'drafted', digest)
         if (!ensured.ok) return ensured.summary
         entry.match = ensured.match
-        await saveEntry()
+        await saveEntry(job)
         return judgeDrafted(
           job,
           entry,
@@ -951,15 +1003,13 @@ export async function run(
       const fingerprint = jobFingerprint(job)
       let entry = findEntry(job.id)
       if (!entry) {
-        entry = blankEntry(job.id, fingerprint, profileFingerprint)
+        entry = blankEntry(job.id, fingerprint, jobProfileDependency(job, null))
         addEntry(entry)
       }
       const previousFingerprint = entry['job-fingerprint']
       const jobChanged = previousFingerprint !== fingerprint
-      const profileChanged = !jobChanged && entry['profile-fingerprint'] !== profileFingerprint
       if (jobChanged) {
         entry['job-fingerprint'] = fingerprint
-        entry['profile-fingerprint'] = profileFingerprint
         entry.match = null
         entry.attempt = 0
         entry.feedback = []
@@ -967,20 +1017,21 @@ export async function run(
         entry.stage = null
         entry['last-error'] = null
       }
+      const dependencyFingerprint = jobProfileDependency(job, entry.match)
+      const profileChanged = !jobChanged && entry['profile-fingerprint'] !== dependencyFingerprint
+      if (jobChanged) entry['profile-fingerprint'] = dependencyFingerprint
       let latest = await ports.latest(job.id)
 
       if (latest && latest.to === 'applied') {
         entry.stage = 'applied'
         entry.digest = latest.digest
-        entry['profile-fingerprint'] = profileFingerprint
-        await saveEntry()
+        await saveEntry(job)
         return summaryFor(job, 'finished', 'applied', latest.digest, 'finished-version')
       }
       if (latest && latest.to === 'rejected') {
         entry.stage = 'rejected'
         entry.digest = latest.digest
-        entry['profile-fingerprint'] = profileFingerprint
-        await saveEntry()
+        await saveEntry(job)
         return summaryFor(job, 'finished', 'rejected', latest.digest, 'finished-version')
       }
 
@@ -993,7 +1044,7 @@ export async function run(
           entry.match = null
           entry.attempt = 0
           entry.feedback = []
-          await saveEntry()
+          await saveEntry(job)
           return summaryFor(job, 'requeued', 'selected', changed, 'changed-version')
         }
         if (latest.to === 'approved') {
@@ -1002,7 +1053,7 @@ export async function run(
           entry.stage = 'held'
           entry.digest = changed
           entry['last-error'] = 'changed-version'
-          await saveEntry()
+          await saveEntry(job)
           return summaryFor(job, 'finished', 'held', changed, 'changed-version')
         }
         if (latest.to === 'held' || latest.to === 'skipped') {
@@ -1017,14 +1068,14 @@ export async function run(
           entry.match = null
           entry.attempt = 0
           entry.feedback = []
-          await saveEntry()
+          await saveEntry(job)
           return summaryFor(job, 'requeued', 'selected', latest.digest, 'changed-version')
         }
       }
 
       if (profileChanged) {
         if (latest && (latest.to === 'pending-owner' || latest.to === 'reviewed')) {
-          const changed = invalidationDigest(job.id, latest.digest, 'profile-changed:' + profileFingerprint)
+          const changed = invalidationDigest(job.id, latest.digest, 'profile-changed:' + dependencyFingerprint)
           const event = await appendEvent(job.id, latest.to, 'selected', changed, 'profile-changed')
           entry.stage = 'selected'
           entry.digest = null
@@ -1032,8 +1083,7 @@ export async function run(
           entry.attempt = 0
           entry.feedback = []
           entry['last-error'] = null
-          entry['profile-fingerprint'] = profileFingerprint
-          await saveEntry()
+          await saveEntry(job)
           latest = event
         } else if (latest && latest.to === 'drafted') {
           const event = await appendEvent(job.id, 'drafted', 'selected', latest.digest, 'profile-changed')
@@ -1043,8 +1093,7 @@ export async function run(
           entry.attempt = 0
           entry.feedback = []
           entry['last-error'] = null
-          entry['profile-fingerprint'] = profileFingerprint
-          await saveEntry()
+          await saveEntry(job)
           latest = event
         } else if (latest && (latest.to === 'selected' || latest.to === 'found')) {
           entry.stage = latest.to
@@ -1052,8 +1101,7 @@ export async function run(
           entry.attempt = 0
           entry.feedback = []
           entry['last-error'] = null
-          entry['profile-fingerprint'] = profileFingerprint
-          await saveEntry()
+          await saveEntry(job)
         } else if (latest && (latest.to === 'held' || latest.to === 'skipped')) {
           const event = await appendEvent(job.id, latest.to, 'found', null, 'profile-changed')
           entry.stage = 'found'
@@ -1062,8 +1110,7 @@ export async function run(
           entry.attempt = 0
           entry.feedback = []
           entry['last-error'] = null
-          entry['profile-fingerprint'] = profileFingerprint
-          await saveEntry()
+          await saveEntry(job)
           latest = event
         } else {
           if (!latest) {
@@ -1074,8 +1121,7 @@ export async function run(
             entry.feedback = []
             entry['last-error'] = null
           }
-          entry['profile-fingerprint'] = profileFingerprint
-          await saveEntry()
+          await saveEntry(job)
         }
       }
 
@@ -1088,7 +1134,7 @@ export async function run(
             entry.stage = 'held'
             entry.digest = changed
             entry['last-error'] = 'artifact-changed'
-            await saveEntry()
+            await saveEntry(job)
             return summaryFor(job, 'finished', 'held', changed, 'artifact-changed')
           }
           const changed = status.digest ?? sha256Hex(Buffer.from('artifact-changed\u0000' + job.id, 'utf8'))
@@ -1098,19 +1144,19 @@ export async function run(
           entry.match = null
           entry.attempt = 0
           entry.feedback = []
-          await saveEntry()
+          await saveEntry(job)
           return summaryFor(job, 'requeued', 'selected', changed, 'artifact-changed')
         }
         if (status.status === 'unavailable') {
           entry.stage = latest.to
           entry.digest = latest.digest
           entry['last-error'] = 'artifact-unavailable'
-          await saveEntry()
+          await saveEntry(job)
           return summaryFor(job, 'error', latest.to, latest.digest, 'artifact-unavailable')
         }
         entry.stage = latest.to
         entry.digest = latest.digest
-        await saveEntry()
+        await saveEntry(job)
         return summaryFor(job, 'finished', latest.to, latest.digest, 'finished-version')
       }
 
@@ -1119,7 +1165,7 @@ export async function run(
         latest = found
         entry.stage = 'found'
         entry.digest = null
-        await saveEntry()
+        await saveEntry(job)
       }
 
       if (latest.to === 'found') {
@@ -1133,14 +1179,14 @@ export async function run(
         if (!ensured.ok) return ensured.summary
         const match = ensured.match
         entry.match = match
-        await saveEntry()
+        await saveEntry(job)
         await appendEvent(job.id, 'found', 'selected', null, safeCode(match.reason, 'selected'))
         entry.stage = 'selected'
         entry.digest = null
         entry.match = match
         entry.attempt = 0
         entry.feedback = []
-        await saveEntry()
+        await saveEntry(job)
         return draftAttempts(job, entry, match, 0)
       }
 
@@ -1153,7 +1199,7 @@ export async function run(
         const ensured = await ensureMatch(job, entry, 'selected', latest.digest)
         if (!ensured.ok) return ensured.summary
         entry.match = ensured.match
-        await saveEntry()
+        await saveEntry(job)
         return draftAttempts(job, entry, ensured.match, entry.attempt)
       }
 
@@ -1162,7 +1208,7 @@ export async function run(
           await appendEvent(job.id, 'drafted', 'selected', latest.digest, 'revision-requested')
           entry.stage = 'selected'
           entry.digest = latest.digest
-          await saveEntry()
+          await saveEntry(job)
           const match = entry.match
           if (!match) {
             const ensured = await ensureMatch(job, entry, 'selected', latest.digest)
@@ -1176,18 +1222,11 @@ export async function run(
 
       entry.stage = latest.to
       entry.digest = latest.digest
-      await saveEntry()
+      await saveEntry(job)
       return summaryFor(job, 'finished', latest.to, latest.digest, 'finished-version')
     }
 
     const plan: Plan = ports.compile(profile)
-    profileFingerprint = sha256Hex(Buffer.from(canonicalJson({
-      skills: profile.skills,
-      evidence: profile.evidence,
-      resumes: profile.resumes,
-      'excluded-companies': profile['excluded-companies'],
-      'excluded-titles': profile['excluded-titles'],
-    }), 'utf8'))
     const scanned = await ports.scan(plan)
     if (!Array.isArray(scanned)) fail('invalid-scan')
     const jobs = scanned.map(parseJob)

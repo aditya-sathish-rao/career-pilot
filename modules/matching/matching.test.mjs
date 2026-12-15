@@ -344,6 +344,117 @@ test('job technology terms drive relevance instead of generic listing prose', as
   assert.equal(kubernetesTitle.decision, 'draft')
 })
 
+test('numeric and generic prose tokens do not satisfy mandatory professional requirements', async () => {
+  const unrelatedProfile = structuredClone(profile)
+  unrelatedProfile.evidence.push(
+    {id:'p2', level:'professional', text:'5+ years of professional experience in bakery operations.'},
+    {id:'p3', level:'professional', text:'Five years of professional experience leading a bakery team.'},
+    {id:'p4', level:'professional', text:'Five years of professional experience testing pastry recipes.'},
+    {id:'p5', level:'professional', text:'Five years of professional experience on contract at a bakery.'}
+  )
+  unrelatedProfile.resumes.backend.push('p2', 'p3', 'p4', 'p5')
+
+  const numericJob = {...jobs[1], id:'demo:10', title:'Rust Developer', description:'Requires 5+ years of professional experience.'}
+  const numeric = await match(unrelatedProfile, numericJob, async () => ({
+    decision:'draft',
+    reason:'Cites numeric bakery experience.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(numeric.decision, 'hold')
+  assert.equal(numeric.reason, 'uncertain-mandatory-requirement')
+
+  const placeholderProfile = structuredClone(unrelatedProfile)
+  placeholderProfile.evidence.push({id:'p7', level:'professional', text:'N+ years of professional experience in bakery operations.'})
+  placeholderProfile.resumes.backend.push('p7')
+  const placeholderJob = {...jobs[1], id:'demo:16', title:'Rust Developer', description:'Requires N+ years of professional experience.'}
+  const placeholder = await match(placeholderProfile, placeholderJob, async () => ({
+    decision:'draft',
+    reason:'Cites placeholder bakery experience.',
+    'resume-id':'backend',
+    'evidence-ids':['p7']
+  }))
+  assert.equal(placeholder.decision, 'hold')
+
+  const leadingJob = {...jobs[1], id:'demo:11', title:'Rust Developer', description:'Requires five years of professional experience leading backend teams.'}
+  const leading = await match(unrelatedProfile, leadingJob, async () => ({
+    decision:'draft',
+    reason:'Cites leading a bakery team.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(leading.decision, 'hold')
+
+  const testingJob = {...jobs[1], id:'demo:12', title:'Developer', description:'Requires five years of professional experience testing software.'}
+  const testing = await match(unrelatedProfile, testingJob, async () => ({
+    decision:'draft',
+    reason:'Cites testing pastry recipes.',
+    'resume-id':'backend',
+    'evidence-ids':['p4']
+  }))
+  assert.equal(testing.decision, 'hold')
+
+  const contractJob = {...jobs[1], id:'demo:15', title:'Rust Developer - Contract', description:'Requires five years of professional experience.'}
+  const contract = await match(unrelatedProfile, contractJob, async () => ({
+    decision:'draft',
+    reason:'Cites contract bakery work.',
+    'resume-id':'backend',
+    'evidence-ids':['p5']
+  }))
+  assert.equal(contract.decision, 'hold')
+
+  const rustProfile = structuredClone(unrelatedProfile)
+  rustProfile.evidence.push({id:'p6', level:'professional', text:'5+ years of professional Rust services.'})
+  rustProfile.resumes.backend.push('p6')
+  const relevant = await match(rustProfile, numericJob, async () => ({
+    decision:'draft',
+    reason:'Cites verified professional Rust experience.',
+    'resume-id':'backend',
+    'evidence-ids':['p6']
+  }))
+  assert.equal(relevant.decision, 'draft')
+  assert.deepEqual(relevant['evidence-ids'], ['p6'])
+})
+
+test('qualification headers and year expectations trigger the professional relevance guard', async () => {
+  const qualificationProfile = structuredClone(profile)
+  qualificationProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional experience as a baker at a pastry shop.'},
+    {id:'p3', level:'professional', text:'Five years of professional Rust services.'}
+  )
+  qualificationProfile.resumes.backend.push('p2', 'p3')
+  const qualificationJob = {
+    ...jobs[1],
+    id:'demo:13',
+    title:'Rust Developer',
+    description:'Qualifications: 5+ years professional experience with Rust. Bachelor degree preferred.'
+  }
+  const unrelated = await match(qualificationProfile, qualificationJob, async () => ({
+    decision:'draft',
+    reason:'Cites unrelated pastry work.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(unrelated.decision, 'hold')
+  assert.equal(unrelated.reason, 'uncertain-mandatory-requirement')
+  const relevant = await match(qualificationProfile, qualificationJob, async () => ({
+    decision:'draft',
+    reason:'Cites verified professional Rust experience.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(relevant.decision, 'draft')
+
+  const bareYearsJob = {...jobs[1], id:'demo:14', title:'Developer', description:'5+ years experience with Rust.'}
+  const bareYears = await match(qualificationProfile, bareYearsJob, async () => ({
+    decision:'draft',
+    reason:'Cites unrelated pastry work.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(bareYears.decision, 'hold')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

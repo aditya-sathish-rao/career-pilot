@@ -434,18 +434,64 @@ test('profile evidence changes re-evaluate only the affected pending-owner job',
   const record = JSON.parse(await readFile(secondJob['record-path'], 'utf8'))
   assert.equal(record.evidence[0].text, changedProfile.evidence[0].text)
   assert.equal(applicationDigest(record, await readFile(secondJob['pdf-path'])), secondJob.digest)
-  assert.equal(h.counts.match, countsBefore.match + 1)
+  assert.equal(h.counts.match, countsBefore.match + 2)
   assert.equal(h.counts.draft, countsBefore.draft + 1)
   assert.equal(h.counts.transport, countsBefore.transport + 1)
   assert.equal((await h.history.latest('demo:2')).to, 'held')
   assert.equal((await h.history.latest('demo:3')).to, 'skipped')
-  assert.equal(await readFile(demo2HistoryPath, 'utf8'), demo2HistoryBefore)
-  assert.equal(await readFile(demo3HistoryPath, 'utf8'), demo3HistoryBefore)
+  assert.notEqual(await readFile(demo2HistoryPath, 'utf8'), demo2HistoryBefore)
+  assert.notEqual(await readFile(demo3HistoryPath, 'utf8'), demo3HistoryBefore)
   const demo1History = JSON.parse(await readFile(join(h.historyRoot, 'jobs', createHash('sha256').update('demo:1').digest('hex') + '.json'), 'utf8'))
   assert.ok(demo1History.events.some(event => event.from === 'pending-owner' && event.to === 'selected' && event.reason === 'profile-changed'))
 })
 
-test('unrelated profile evidence edits leave job history and attempts intact', async t => {
+test('held jobs re-evaluate when uncited eligible evidence changes', async t => {
+  const profile = structuredClone(fixture.profile)
+  profile.evidence.push({ id: 'p2', level: 'project', text: 'Personal Rust project notes.' })
+  profile.resumes.backend.push('p2')
+  const h = await makeHarness(t, { profile })
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  assert.equal(first.jobs.find(item => item['job-id'] === 'demo:2').state, 'held')
+  const countsBefore = { ...h.counts }
+
+  const changedProfile = structuredClone(h.profile)
+  const p2 = changedProfile.evidence.find(item => item.id === 'p2')
+  p2.level = 'professional'
+  p2.text = 'Five years of professional Rust services.'
+  const secondLocal = async (task, input) => {
+    if (task === 'match') {
+      const payload = JSON.parse(input.prompt)
+      if (payload.job.id === 'demo:2') {
+        const professional = payload.evidence.find(item => item.id === 'p2' && item.level === 'professional')
+        if (professional) {
+          return { decision: 'draft', reason: 'verified-professional-rust', 'resume-id': 'backend', 'evidence-ids': ['p2'] }
+        }
+      }
+      return h.local(task, input)
+    }
+    if (task === 'draft') {
+      const context = JSON.parse(input.prompt)
+      if (context.job?.id === 'demo:2') {
+        return {
+          resume: [{ text: p2.text, 'evidence-ids': ['p2'] }],
+          letter: [{ text: p2.text, 'evidence-ids': ['p2'] }],
+          answers: [],
+        }
+      }
+      return h.local(task, input)
+    }
+    return h.local(task, input)
+  }
+  const second = await run(changedProfile, h.ports, secondLocal, null, h.store, h.clock)
+  const demo2 = second.jobs.find(item => item['job-id'] === 'demo:2')
+  assert.equal(demo2.decision, 'draft')
+  assert.equal(demo2.state, 'pending-owner')
+  assert.ok(h.counts.match > countsBefore.match)
+  const demo2History = JSON.parse(await readFile(join(h.historyRoot, 'jobs', createHash('sha256').update('demo:2').digest('hex') + '.json'), 'utf8'))
+  assert.ok(demo2History.events.some(event => event.from === 'held' && event.to === 'found' && event.reason === 'profile-changed'))
+})
+
+test('unreferenced profile evidence edits leave job history and attempts intact', async t => {
   const h = await makeHarness(t)
   await run(h.profile, h.ports, h.local, null, h.store, h.clock)
   const historyPaths = ['demo:1', 'demo:2', 'demo:3'].map(jobId => join(h.historyRoot, 'jobs', createHash('sha256').update(jobId).digest('hex') + '.json'))

@@ -245,20 +245,19 @@ test('unrelated professional evidence sharing boilerplate terms cannot satisfy a
   assert.equal(boilerplate.reason, 'uncertain-mandatory-requirement')
 })
 
-test('generic requirement drafts relevant professional evidence without a matching skill title', async () => {
+test('generic requirement without technology terms holds closed for every professional skill', async () => {
   const genericProfile = structuredClone(profile)
   genericProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional Rust services.'})
   genericProfile.resumes.backend.push('p2')
   const generic = {...jobs[1], id:'demo:6', title:'Developer', description:'Requires five years of professional experience.'}
   const result = await match(genericProfile, generic, async () => ({
     decision:'draft',
-    reason:'Relevant professional Rust evidence fits a generic requirement.',
+    reason:'Cites professional Rust evidence for a generic requirement.',
     'resume-id':'backend',
     'evidence-ids':['p2']
   }))
-  assert.equal(result.decision, 'draft')
-  assert.equal(result['resume-id'], 'backend')
-  assert.deepEqual(result['evidence-ids'], ['p2'])
+  assert.equal(result.decision, 'hold')
+  assert.equal(result.reason, 'uncertain-mandatory-requirement')
 })
 
 test('mandatory requirement with no meaningful terms fails closed', async () => {
@@ -406,7 +405,8 @@ test('numeric and generic prose tokens do not satisfy mandatory professional req
   const rustProfile = structuredClone(unrelatedProfile)
   rustProfile.evidence.push({id:'p6', level:'professional', text:'5+ years of professional Rust services.'})
   rustProfile.resumes.backend.push('p6')
-  const relevant = await match(rustProfile, numericJob, async () => ({
+  const rustNumericJob = {...jobs[1], id:'demo:19', title:'Developer', description:'Requires 5+ years of professional experience with Rust.'}
+  const relevant = await match(rustProfile, rustNumericJob, async () => ({
     decision:'draft',
     reason:'Cites verified professional Rust experience.',
     'resume-id':'backend',
@@ -453,6 +453,67 @@ test('qualification headers and year expectations trigger the professional relev
     'evidence-ids':['p2']
   }))
   assert.equal(bareYears.decision, 'hold')
+})
+
+test('lowercase technology terms in requirement sentences drive relevance', async () => {
+  const kubernetesProfile = structuredClone(profile)
+  kubernetesProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional Rust services.'})
+  kubernetesProfile.resumes.backend.push('p2')
+  const lowercaseJob = {
+    ...jobs[1],
+    id:'demo:17',
+    title:'Software Engineer',
+    description:'Requires five years of professional experience with kubernetes.'
+  }
+  const lowercaseRust = await match(kubernetesProfile, lowercaseJob, async () => ({
+    decision:'draft',
+    reason:'Cites Rust for a kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(lowercaseRust.decision, 'hold')
+  assert.equal(lowercaseRust.reason, 'uncertain-mandatory-requirement')
+
+  kubernetesProfile.evidence.push({id:'p3', level:'professional', text:'Five years of professional kubernetes services.'})
+  kubernetesProfile.resumes.backend.push('p3')
+  const lowercaseKubernetes = await match(kubernetesProfile, lowercaseJob, async () => ({
+    decision:'draft',
+    reason:'Cites relevant professional kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(lowercaseKubernetes.decision, 'draft')
+  assert.deepEqual(lowercaseKubernetes['evidence-ids'], ['p3'])
+})
+
+test('generic job titles do not satisfy technology requirements', async () => {
+  const backendProfile = structuredClone(profile)
+  backendProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional backend development.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services.'}
+  )
+  backendProfile.resumes.backend.push('p2', 'p3')
+  const backendJob = {
+    ...jobs[1],
+    id:'demo:18',
+    title:'Backend Engineer',
+    description:'Requires five years of professional Kubernetes experience.'
+  }
+  const backend = await match(backendProfile, backendJob, async () => ({
+    decision:'draft',
+    reason:'Cites backend development for a Kubernetes requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(backend.decision, 'hold')
+  assert.equal(backend.reason, 'uncertain-mandatory-requirement')
+  const kubernetes = await match(backendProfile, backendJob, async () => ({
+    decision:'draft',
+    reason:'Cites relevant professional Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(kubernetes.decision, 'draft')
 })
 
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {

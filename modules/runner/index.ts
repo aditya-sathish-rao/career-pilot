@@ -645,38 +645,54 @@ export async function run(
     let jobSummaries: RunnerJobSummary[] = []
 
     const jobProfileDependency = (job: Job, match: StoredMatch | null): string => {
-      const text = `${job.title}\n${job.description}`
       const matchedResumeId = match ? match['resume-id'] : null
-      const resumeIds = new Set<string>()
-      if (matchedResumeId !== null) resumeIds.add(matchedResumeId)
-      const skills = profile.skills.filter(skill => (
-        skill.enabled && (
-          skill['resume-id'] === matchedResumeId ||
-          hasPhrase(text, skill.name) ||
-          skill.titles.some(title => hasPhrase(text, title)) ||
-          skill.keywords.some(keyword => hasPhrase(text, keyword))
-        )
-      ))
-      for (const skill of skills) resumeIds.add(skill['resume-id'])
-      const skillInputs = skills
+      const skills = profile.skills
+        .filter(skill => skill.enabled && Object.hasOwn(profile.resumes, skill['resume-id']))
         .map(skill => ({ ...skill }))
         .sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)))
-      const resumeInputs = [...resumeIds]
-        .filter(id => Object.hasOwn(profile.resumes, id))
+      const resumeOrderById = new Map<string, string[]>()
+      for (const skill of skills) {
+        const resumeId = skill['resume-id']
+        if (!resumeOrderById.has(resumeId)) resumeOrderById.set(resumeId, profile.resumes[resumeId])
+      }
+      const resumes = [...resumeOrderById.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, order]) => ({ id, order: [...order] }))
+      const evidenceIds = new Set<string>()
+      for (const [, order] of resumeOrderById) {
+        for (const id of order) evidenceIds.add(id)
+      }
+      for (const skill of skills) {
+        for (const id of skill['evidence-ids']) evidenceIds.add(id)
+      }
+      if (matchedResumeId !== null) {
+        const order = profile.resumes[matchedResumeId]
+        if (Array.isArray(order)) {
+          for (const id of order) evidenceIds.add(id)
+        }
+      }
+      if (match) {
+        for (const id of match['evidence-ids']) evidenceIds.add(id)
+      }
+      const evidenceInputs = [...evidenceIds]
         .sort()
-        .map(id => ({ id, order: profile.resumes[id] }))
-      const citedIds = [...new Set(match ? match['evidence-ids'] : [])].sort()
-      const evidenceInputs = citedIds.map(id => {
-        const item = profile.evidence.find(entry => entry.id === id)
-        return item ? { id: item.id, level: item.level, text: item.text } : { id, missing: true }
-      })
+        .map(id => {
+          const item = profile.evidence.find(entry => entry.id === id)
+          return item ? { id: item.id, level: item.level, text: item.text } : { id, missing: true }
+        })
       const exclusions = {
-        'excluded-companies': profile['excluded-companies'].filter(value => hasPhrase(job.company, value)),
-        'excluded-titles': profile['excluded-titles'].filter(value => hasPhrase(job.title, value)),
+        all: {
+          'excluded-companies': [...profile['excluded-companies']],
+          'excluded-titles': [...profile['excluded-titles']],
+        },
+        matched: {
+          'excluded-companies': profile['excluded-companies'].filter(value => hasPhrase(job.company, value)),
+          'excluded-titles': profile['excluded-titles'].filter(value => hasPhrase(job.title, value)),
+        },
       }
       return sha256Hex(Buffer.from(canonicalJson({
-        skills: skillInputs,
-        resumes: resumeInputs,
+        skills,
+        resumes,
         evidence: evidenceInputs,
         exclusions,
       }), 'utf8'))

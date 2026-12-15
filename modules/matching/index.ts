@@ -219,7 +219,8 @@ const RELEVANCE_STOPWORDS = new Set([
   'organised','multitask','prioritize','prioritization','remote','hybrid','office','salary',
   'benefits','equal','diversity','inclusion','culture','mission','vision','values','impact','growth',
   'contract','contracts','contracting','permanent','temporary','freelance','part','onsite','mid',
-  'level','entry','internship','apprenticeship','leading','labs','lab','group','division','unit'
+  'level','entry','internship','apprenticeship','leading','labs','lab','group','division','unit',
+  'testing','test','tests','tested','validation','verify','verifying','debugging','troubleshooting'
 ])
 
 function skillTerms(skill:Skill): Set<string> {
@@ -240,36 +241,26 @@ function relevanceTerms(text:string): Set<string> {
   return terms
 }
 
-function jobTechnologyTerms(job:Job, vocabulary:Set<string>): Set<string> {
+const YEAR_REQUIREMENT_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
+
+function jobTechnologyTerms(job:Job): Set<string> {
   const terms = new Set<string>()
-  const collect = (text:string, isTitle:boolean): void => {
-    for (const match of text.matchAll(/[A-Za-z][A-Za-z0-9+#]*/g)) {
-      const raw = match[0]
-      const token = raw.toLowerCase()
+  for (const sentence of job.description.split(/[.!?;\n]+/)) {
+    const qualificationSentence = QUALIFICATION_PATTERN.test(sentence) || YEAR_REQUIREMENT_PATTERN.test(sentence)
+    const mandatorySentence = MANDATORY_PATTERN.test(sentence)
+    if (!qualificationSentence && !mandatorySentence) continue
+    const text = mandatorySentence ? sentence.replace(YEAR_REQUIREMENT_PATTERN, ' ') : sentence
+    for (const token of text.toLowerCase().match(/[a-z][a-z0-9+#]*/g) ?? []) {
       if (/^[a-z]\+$/.test(token)) continue
       if (RELEVANCE_STOPWORDS.has(token)) continue
-      const before = text.slice(0, match.index ?? 0)
-      const sentenceStart = !isTitle && before.trim().length === 0
-      const internalSignal = /[A-Z]/.test(raw.slice(1)) || /[0-9+#]/.test(token)
-      const leadingCapital = /^[A-Z]/.test(raw) && !sentenceStart
-      const techSignal = vocabulary.has(token) || internalSignal || leadingCapital
-      if (techSignal) terms.add(token)
+      terms.add(token)
     }
-  }
-  collect(job.title, true)
-  for (const sentence of job.description.split(/[.!?;\n]+/)) {
-    collect(sentence, false)
   }
   return terms
 }
 
 function requirementTerms(job:Job, skills:Skill[]): Set<string> {
-  const vocabulary = new Set<string>()
-  for (const skill of skills) {
-    for (const term of skillTerms(skill)) vocabulary.add(term)
-  }
-  const jobTerms = jobTechnologyTerms(job, vocabulary)
-  if (jobTerms.size > 0) return jobTerms
+  const jobTerms = jobTechnologyTerms(job)
   const matched = new Set<string>()
   for (const skill of skills) {
     const phrases = [skill.name, ...skill.titles, ...skill.keywords]
@@ -277,8 +268,9 @@ function requirementTerms(job:Job, skills:Skill[]): Set<string> {
     if (!matchesJob) continue
     for (const term of skillTerms(skill)) matched.add(term)
   }
+  if (jobTerms.size > 0) return jobTerms
   if (matched.size > 0) return matched
-  return vocabulary
+  return new Set<string>()
 }
 
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {

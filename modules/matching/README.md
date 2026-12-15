@@ -15,15 +15,17 @@ It returns `hold` for malformed output, invented or ineligible resume and eviden
 outside the chosen resume, or a mandatory professional-experience requirement that cited evidence
 does not support. Project and learning evidence never satisfy a mandatory professional
 requirement. Professional evidence must also be relevant: a deterministic conservative check
-extracts technology terms from the job title and description using enabled-skill vocabulary and
-technology signals such as acronyms, internal capitals or symbols, then falls back to matched
-enabled-skill terms and then all enabled-skill terms only when the listing names no meaningful
-technology term. Numeric tokens, generic listing prose, skill titles, generic role nouns,
-requirement wording, common verbs and soft-skill or boilerplate terms do not count as relevance.
-Qualification headers and bare year expectations trigger the same mandatory professional guard.
-If no meaningful requirement terms can be established, the requirement holds closed with
-`uncertain-mandatory-requirement`; relevant professional evidence still allows `draft`.
-Operational model errors other than invalid output propagate with a short `code`.
+collects terms from requirement sentences in the description (sentences containing mandatory,
+qualification or year language), then falls back to enabled-skill terms for skills whose phrases
+match the listing. Job titles alone do not create relevance terms. If the requirement sentence
+names no technology term and no skill matches, the guard holds closed. Numeric tokens such as `5+`,
+generic listing prose outside requirement sentences, skill titles, generic role nouns, requirement
+wording, common verbs and soft-skill or boilerplate terms do not count as relevance. Qualification
+headers and bare year expectations trigger the same mandatory professional guard. If no meaningful
+requirement terms can be established, the requirement holds closed with
+`uncertain-mandatory-requirement` even when cited evidence is professional; relevant professional
+evidence still allows `draft` when the requirement names its technology. Operational model errors
+other than invalid output propagate with a short `code`.
 
 ## Local model
 
@@ -48,9 +50,10 @@ Error codes: `local-model-missing`, `local-fetch-missing`, `local-endpoint-rejec
 Development tests inject fake fetch transports only.
 
 Matching tests include the regressions where unrelated professional work, including systems
-administration, numeric tokens and generic project, team, customer, product, data, leading,
-testing or contract boilerplate, must hold for a mandatory professional Rust requirement;
-qualification headers and bare year expectations trigger the guard; generic communication and
-documentation prose must not satisfy a Kubernetes requirement while verified professional
-Kubernetes evidence does; an empty skill vocabulary fails closed; and relevant professional Rust
-evidence still supports a generic requirement whose title does not repeat an enabled skill title.
+administration, numeric tokens, lowercase technology names, generic job titles such as Backend
+Engineer, and generic project, team, customer, product, data, leading, testing or contract
+boilerplate, must hold for a mandatory professional requirement; qualification headers and bare
+year expectations trigger the guard; generic communication and documentation prose must not satisfy
+a Kubernetes requirement while verified professional lowercase-Kubernetes evidence does; an empty
+skill vocabulary fails closed; and relevant professional Rust evidence drafts when the requirement
+names Rust, while a generic requirement without technology terms holds closed.

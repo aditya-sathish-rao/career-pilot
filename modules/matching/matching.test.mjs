@@ -1,0 +1,289 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {match, createLocal} from './index.ts'
+import fixture from '../../fixtures/rust.json' with {type:'json'}
+
+const {profile, jobs} = fixture
+const requestShape = {prompt:'Return JSON.', schema:{type:'object'}}
+
+function rejectsCode(promise, code) {
+  return assert.rejects(promise, error => {
+    assert.equal(error.code, code)
+    return true
+  })
+}
+
+function throwsCode(fn, code) {
+  return assert.throws(fn, error => {
+    assert.equal(error.code, code)
+    return true
+  })
+}
+
+function ollamaResponse(content) {
+  return {
+    ok:true,
+    status:200,
+    async json() {
+      return {message:{role:'assistant', content:JSON.stringify(content)}}
+    }
+  }
+}
+
+test('fixture outcomes: draft, hold and hard exclusion skip before inference', async () => {
+  const draftCalls = []
+  const draft = await match(profile, jobs[0], async (task, input) => {
+    draftCalls.push({task, input})
+    return {decision:'draft', reason:'Personal Rust project evidence matches.', 'resume-id':'backend', 'evidence-ids':['p1']}
+  })
+  assert.deepEqual(draft, {
+    decision:'draft',
+    reason:'Personal Rust project evidence matches.',
+    'resume-id':'backend',
+    'evidence-ids':['p1']
+  })
+  assert.equal(draftCalls.length, 1)
+  assert.equal(draftCalls[0].task, 'match')
+  const sent = JSON.stringify(draftCalls[0].input)
+  assert.match(sent, /demo:1/)
+  assert.match(sent, /p1/)
+  assert.match(sent, /backend/)
+
+  const hold = await match(profile, jobs[1], async () => ({
+    decision:'hold',
+    reason:'Professional Rust experience is required.',
+    'resume-id':null,
+    'evidence-ids':[]
+  }))
+  assert.equal(hold.decision, 'hold')
+  assert.match(hold.reason, /Professional Rust/)
+
+  let exclusionCalls = 0
+  const skip = await match(profile, jobs[2], async () => {
+    exclusionCalls += 1
+    throw new Error('model must not run for hard exclusions')
+  })
+  assert.deepEqual(skip, {
+    decision:'skip',
+    reason:'excluded-company',
+    'resume-id':null,
+    'evidence-ids':[]
+  })
+  assert.equal(exclusionCalls, 0)
+
+  const excludedTitle = {...jobs[0], id:'demo:4', title:'Principal Rust Developer'}
+  const titleSkip = await match(profile, excludedTitle, async () => {
+    exclusionCalls += 1
+    throw new Error('model must not run for hard exclusions')
+  })
+  assert.equal(titleSkip.decision, 'skip')
+  assert.equal(titleSkip.reason, 'excluded-title')
+  assert.equal(exclusionCalls, 0)
+})
+
+test('match request contains only eligible resumes and verified evidence', async () => {
+  const isolatedProfile = structuredClone(profile)
+  isolatedProfile.evidence.push(
+    {id:'p2', level:'professional', text:'DISABLED_SKILL_EVIDENCE'},
+    {id:'p3', level:'project', text:'UNREFERENCED_EVIDENCE'}
+  )
+  isolatedProfile.resumes.other = ['p2']
+  isolatedProfile.skills.push({
+    name:'Go',
+    enabled:false,
+    titles:['Go Developer'],
+    keywords:['Go'],
+    'evidence-ids':['p2'],
+    'resume-id':'other'
+  })
+  let captured
+  const result = await match(isolatedProfile, jobs[0], async (task, input) => {
+    captured = JSON.stringify(JSON.parse(input.prompt))
+    return {decision:'draft', reason:'Rust project fits.', 'resume-id':'backend', 'evidence-ids':['p1']}
+  })
+  assert.equal(result.decision, 'draft')
+  assert.doesNotMatch(captured, /DISABLED_SKILL_EVIDENCE/)
+  assert.doesNotMatch(captured, /UNREFERENCED_EVIDENCE/)
+  assert.doesNotMatch(captured, /"other"/)
+  assert.doesNotMatch(captured, /"p2"/)
+  assert.match(captured, /"p1"/)
+})
+
+test('invalid resume, invented evidence and malformed output hold', async () => {
+  const invalidResume = await match(profile, jobs[0], async () => ({
+    decision:'draft',
+    reason:'Claims a resume that does not exist.',
+    'resume-id':'missing-resume',
+    'evidence-ids':['p1']
+  }))
+  assert.equal(invalidResume.decision, 'hold')
+  assert.equal(invalidResume['resume-id'], null)
+  assert.deepEqual(invalidResume['evidence-ids'], [])
+
+  const inventedEvidence = await match(profile, jobs[0], async () => ({
+    decision:'draft',
+    reason:'Cites an invented evidence id.',
+    'resume-id':'backend',
+    'evidence-ids':['p1', 'invented-evidence']
+  }))
+  assert.equal(inventedEvidence.decision, 'hold')
+  assert.equal(inventedEvidence['resume-id'], null)
+  assert.deepEqual(inventedEvidence['evidence-ids'], [])
+
+  for (const malformed of [null, 'draft', {decision:'maybe', reason:'x', 'resume-id':null, 'evidence-ids':[]}, {decision:'draft', reason:'', 'resume-id':'backend', 'evidence-ids':['p1']}, {decision:'draft', reason:'x', 'resume-id':'backend', 'evidence-ids':'p1'}]) {
+    const result = await match(profile, jobs[0], async () => malformed)
+    assert.equal(result.decision, 'hold')
+    assert.equal(result['resume-id'], null)
+    assert.deepEqual(result['evidence-ids'], [])
+  }
+})
+
+test('project experience cannot be promoted to professional', async () => {
+  const promoted = await match(profile, jobs[1], async () => ({
+    decision:'draft',
+    reason:'Treats the personal project as five years of professional Rust.',
+    'resume-id':'backend',
+    'evidence-ids':['p1']
+  }))
+  assert.equal(promoted.decision, 'hold')
+  assert.equal(promoted['resume-id'], null)
+  assert.deepEqual(promoted['evidence-ids'], [])
+
+  const supportedProfile = structuredClone(profile)
+  supportedProfile.evidence.push({id:'p2', level:'professional', text:'Five years of professional Rust services.'})
+  supportedProfile.resumes.backend.push('p2')
+  const supported = await match(supportedProfile, jobs[1], async () => ({
+    decision:'draft',
+    reason:'Verified professional Rust evidence satisfies the requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(supported.decision, 'draft')
+  assert.equal(supported['resume-id'], 'backend')
+  assert.deepEqual(supported['evidence-ids'], ['p2'])
+})
+
+test('createLocal calls loopback Ollama with structured JSON schema', async () => {
+  const calls = []
+  const fetchStub = async (url, init) => {
+    calls.push({url, init})
+    return ollamaResponse({decision:'draft', reason:'Local model match.', 'resume-id':'backend', 'evidence-ids':['p1']})
+  }
+  const local = createLocal({model:'qwen3.5:4b', fetch:fetchStub, endpoint:'http://127.0.0.1:11434', timeoutMs:1000})
+  const result = await match(profile, jobs[0], local)
+  assert.deepEqual(result, {
+    decision:'draft',
+    reason:'Local model match.',
+    'resume-id':'backend',
+    'evidence-ids':['p1']
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, 'http://127.0.0.1:11434/api/chat')
+  assert.equal(calls[0].init.method, 'POST')
+  assert.equal(calls[0].init.headers['content-type'], 'application/json')
+  const body = JSON.parse(calls[0].init.body)
+  assert.equal(body.model, 'qwen3.5:4b')
+  assert.equal(body.stream, false)
+  assert.equal(body.format.type, 'object')
+  assert.deepEqual(body.format.required, ['decision', 'reason', 'resume-id', 'evidence-ids'])
+  assert.ok(body.messages.some(message => message.role === 'system'))
+  assert.ok(body.messages.some(message => message.role === 'user'))
+})
+
+test('createLocal allows draft and rejects judge calls before fetch', async () => {
+  const calls = []
+  const fetchStub = async (url, init) => {
+    calls.push({url, init})
+    return ollamaResponse({ok:true})
+  }
+  const local = createLocal({model:'qwen3.5:4b', fetch:fetchStub, endpoint:'http://127.0.0.1:11434'})
+  await rejectsCode(local('judge', requestShape), 'local-task-rejected')
+  await rejectsCode(local('unknown', requestShape), 'local-task-rejected')
+  assert.equal(calls.length, 0)
+  assert.deepEqual(await local('draft', requestShape), {ok:true})
+  assert.equal(calls.length, 1)
+})
+
+test('simulated outage and timeout fail with short codes without cloud fallback', async () => {
+  const outageLocal = createLocal({
+    model:'qwen3.5:4b',
+    fetch:async () => { throw new Error('ECONNREFUSED') },
+    endpoint:'http://127.0.0.1:11434'
+  })
+  await rejectsCode(outageLocal('match', requestShape), 'local-unavailable')
+  await rejectsCode(match(profile, jobs[0], outageLocal), 'local-unavailable')
+
+  const statusLocal = createLocal({
+    model:'qwen3.5:4b',
+    fetch:async () => ({ok:false, status:503, async json() { return {} }}),
+    endpoint:'http://127.0.0.1:11434'
+  })
+  await rejectsCode(statusLocal('match', requestShape), 'local-unavailable')
+
+  const timeoutLocal = createLocal({
+    model:'qwen3.5:4b',
+    fetch:async () => new Promise(() => {}),
+    endpoint:'http://127.0.0.1:11434',
+    timeoutMs:20
+  })
+  await rejectsCode(timeoutLocal('match', requestShape), 'local-timeout')
+})
+
+test('malformed provider JSON becomes hold without executing model content', async () => {
+  const malformedLocal = createLocal({
+    model:'qwen3.5:4b',
+    fetch:async () => ({
+      ok:true,
+      status:200,
+      async json() {
+        return {message:{role:'assistant', content:'not-json'}}
+      }
+    }),
+    endpoint:'http://127.0.0.1:11434'
+  })
+  const result = await match(profile, jobs[0], malformedLocal)
+  assert.equal(result.decision, 'hold')
+  assert.equal(result['resume-id'], null)
+  assert.deepEqual(result['evidence-ids'], [])
+})
+
+test('missing model and non-loopback endpoints never trigger inference', async () => {
+  let fetchCalls = 0
+  const fetchStub = async () => {
+    fetchCalls += 1
+    throw new Error('must not be called')
+  }
+  throwsCode(() => createLocal({fetch:fetchStub, endpoint:'http://127.0.0.1:11434'}), 'local-model-missing')
+  throwsCode(() => createLocal({model:'', fetch:fetchStub, endpoint:'http://127.0.0.1:11434'}), 'local-model-missing')
+  throwsCode(() => createLocal({model:'qwen3.5:4b', endpoint:'http://127.0.0.1:11434'}), 'local-fetch-missing')
+  throwsCode(() => createLocal({model:'qwen3.5:4b', fetch:fetchStub, endpoint:'https://api.example.com'}), 'local-endpoint-rejected')
+  throwsCode(() => createLocal({model:'qwen3.5:4b', fetch:fetchStub, endpoint:'http://127.0.0.1:11434', timeoutMs:0}), 'local-options-invalid')
+  assert.equal(fetchCalls, 0)
+
+  const originalFetch = globalThis.fetch
+  let ambientCalls = 0
+  globalThis.fetch = async () => {
+    ambientCalls += 1
+    throw new Error('ambient network must not be used')
+  }
+  try {
+    await rejectsCode(match(profile, jobs[0], undefined), 'local-unavailable')
+    await rejectsCode(match(profile, jobs[0], null), 'local-unavailable')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  assert.equal(ambientCalls, 0)
+})
+
+test('no eligible resume holds before inference', async () => {
+  const noResumeProfile = structuredClone(profile)
+  noResumeProfile.resumes = {}
+  let calls = 0
+  const result = await match(noResumeProfile, jobs[0], async () => {
+    calls += 1
+    throw new Error('model must not run without an eligible resume')
+  })
+  assert.equal(result.decision, 'hold')
+  assert.equal(result.reason, 'no-eligible-resume')
+  assert.equal(calls, 0)
+})

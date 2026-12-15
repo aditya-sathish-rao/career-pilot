@@ -784,6 +784,46 @@ test('period-terminated bullet requirements are not dropped and intra-word perio
   assert.equal(nodeJs.decision, 'draft')
 })
 
+test('numbered and en-dash period list items are not dropped', async () => {
+  const listProfile = structuredClone(profile)
+  listProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes services in production.'}
+  )
+  listProfile.resumes.backend.push('p2', 'p3')
+  const numberedJob = {
+    ...jobs[1], id:'demo:32', title:'Software Engineer',
+    description:'Requires professional Rust experience:\n1. Rust services.\n2. Kubernetes in production.'
+  }
+  const numberedRust = await match(listProfile, numberedJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the numbered Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(numberedRust.decision, 'hold')
+  assert.equal(numberedRust.reason, 'uncertain-mandatory-requirement')
+  const numberedBoth = await match(listProfile, numberedJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Rust and Kubernetes evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(numberedBoth.decision, 'draft')
+
+  const enDashJob = {
+    ...jobs[1], id:'demo:33', title:'Software Engineer',
+    description:'Requires five years of professional Rust experience.\n- Rust services.\n\u2013 Kubernetes in production.'
+  }
+  const enDashRust = await match(listProfile, enDashJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the en-dash Kubernetes item.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(enDashRust.decision, 'hold')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

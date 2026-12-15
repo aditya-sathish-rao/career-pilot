@@ -172,7 +172,7 @@ function held(reason:string): Match {
 const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|essential|critical|crucial|necessary)\b/i
 const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
 const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
-const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b|\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
+const PROFESSIONAL_PATTERN = new RegExp(`\\b(?:professional|commercial|industry|paid|full[- ]time|employment)\\b|${YEAR_PATTERN.source}`, 'i')
 
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`
@@ -239,20 +239,30 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
   const protectedText = job.description.replace(/([A-Za-z0-9])\.([A-Za-z0-9])/g, '$1\u001f$2')
   const parts = protectedText.split(/([.!?;\n]+)/)
   let current: Set<string> | null = null
+  let listItemPending = false
   for (let index = 0; index < parts.length; index += 1) {
     if (index % 2 === 1) continue
     const fragment = (parts[index] ?? '').replace(/\u001f/g, '.')
     const delimiter = index > 0 ? parts[index - 1] : ''
-    const bulletContinuation = current !== null && /\n/.test(delimiter) && /^\s*[-*\u2022]/.test(fragment)
-    const continuation = bulletContinuation ||
+    const afterNewline = /\n/.test(delimiter)
+    const numberMarker = afterNewline && current !== null && /^\s*\d+\s*$/.test(fragment)
+    const listContinuation = current !== null && (
+      listItemPending || numberMarker || (afterNewline && (
+        /^\s*[-*\u2022\u2013\u2014]/.test(fragment) ||
+        /^\s*\d+\s*[.)]\s+/.test(fragment)
+      ))
+    )
+    const continuation = listContinuation ||
       (current !== null && /[;\n]/.test(delimiter) && !/[.!?]/.test(delimiter))
     const qualifies = PROFESSIONAL_PATTERN.test(fragment) || YEAR_PATTERN.test(fragment) ||
       MANDATORY_PATTERN.test(fragment) || QUALIFICATION_PATTERN.test(fragment)
     if (!continuation && !qualifies) {
       current = null
+      listItemPending = false
       continue
     }
     const terms = relevanceTerms(fragment.replace(YEAR_PATTERN, ' '))
+    listItemPending = numberMarker
     if (continuation && current !== null) {
       for (const term of terms) current.add(term)
     } else {
@@ -263,12 +273,8 @@ function jobTechnologyTerms(job:Job): Set<string>[] {
   return sets
 }
 
-function requirementTerms(job:Job): Set<string>[] {
-  return jobTechnologyTerms(job)
-}
-
 function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
-  const termSets = requirementTerms(job)
+  const termSets = jobTechnologyTerms(job)
   if (termSets.length === 0 || termSets.some(terms => terms.size === 0)) return false
   const professional = evidenceIds
     .map(id => prepared.verifiedEvidenceById.get(id))

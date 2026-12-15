@@ -17,7 +17,7 @@ does not support. Project and learning evidence never satisfy a mandatory profes
 requirement. Professional evidence must also be relevant: a deterministic conservative check
 counts terms from requirement fragments of the description (professional, year, mandatory -
 including essential, critical, crucial, necessary or bare must - or qualification sentences,
-including semicolon and newline continuations of such a sentence). No fragment term is silently
+including semicolon and newline continuations and period-terminated bullet, numbered and en-dash list items of such a sentence). No fragment term is silently
 dropped for being absent from skill vocabulary: every term of every such fragment must appear in
 cited professional evidence, so a term the candidate does not support holds the match closed. Job
 titles alone do not create relevance terms, and there is no matched-skill fallback. If a requirement

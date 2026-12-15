@@ -71,8 +71,8 @@ through `kit['pdf-sha256']`.
 3. Resume durable stages and skip finished versions (same job and profile fingerprints and
    finished history state). A changed job listing or changed artifact on disk invalidates a
    pending-owner or reviewed version to `selected`; an approved changed version moves to `held`;
-   `applied` never reopens automatically. A missing artifact for a pending-owner or reviewed job
-   requeues it to `selected` (`artifact-missing`) so the next run redrafts it; an approved job with
+   `applied` never reopens automatically. A missing or tampered artifact for a drafted, pending-owner or reviewed job
+   requeues it to `selected` (`artifact-missing` or `artifact-changed`) so the next run redrafts it; an approved job with
    a missing artifact stays unmutated and reports `artifact-unavailable`. An owner
    request-changes transition to `selected` clears the stored match for re-matching and forwards
    the trimmed owner reason (at most 1000 characters) as draft feedback with attempts reset. Each
@@ -114,7 +114,7 @@ transport and a fake opt-in judge. Covered behavior: manual default with one del
 one hold and one skip; zero judge calls; artifact and digest persistence; duplicate prevention
 on rerun; restart recovery after an interrupt following drafting; lock failure and release in
 `finally`; runner-level digest/approval stale rejection and approved distinct from applied;
-changed-artifact, tampered-PDF and missing-artifact requeue with successful redraft; owner
+changed-artifact, tampered-PDF and missing-artifact requeue (including after an interrupt following drafting) with successful redraft; owner
 request-changes reason forwarded to the redraft with a re-match; approved missing artifacts left
 unmutated; whole-profile fingerprint
 invalidation re-evaluating scanned jobs on any profile edit (including held and skipped reopening

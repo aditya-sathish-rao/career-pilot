@@ -918,8 +918,19 @@ export async function run(
       let version: ApplicationVersion
       try {
         version = await readApplicationVersion(store.artifactsRoot, job.id, digest)
-      } catch {
-        return failJob(job, entry, 'drafted', digest, 'error', 'incomplete-kit')
+      } catch (error) {
+        const reason = error instanceof ApplicationArtifactError && error.code === 'artifact-missing'
+          ? 'artifact-missing'
+          : 'artifact-changed'
+        await appendEvent(job.id, 'drafted', 'selected', digest, reason)
+        entry.stage = 'selected'
+        entry.digest = null
+        entry.match = null
+        entry.attempt = 0
+        entry.feedback = []
+        entry['last-error'] = null
+        await saveEntry(job)
+        return summaryFor(job, 'requeued', 'selected', digest, reason)
       }
       if (version.digest !== digest) {
         await appendEvent(job.id, 'drafted', 'selected', digest, 'artifact-changed')

@@ -731,6 +731,59 @@ test('out-of-vocabulary mandatory terms are never silently dropped', async () =>
   assert.equal(essentialBoth.decision, 'draft')
 })
 
+test('period-terminated bullet requirements are not dropped and intra-word periods stay intact', async () => {
+  const bulletProfile = structuredClone(profile)
+  bulletProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional Rust services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Kubernetes and Docker services in production.'}
+  )
+  bulletProfile.resumes.backend.push('p2', 'p3')
+  const bulletJob = {
+    ...jobs[1], id:'demo:30', title:'Software Engineer',
+    description:'Qualifications:\n- 5+ years of professional Rust experience.\n- Kubernetes in production.\n- Docker.'
+  }
+  const rustOnly = await match(bulletProfile, bulletJob, async () => ({
+    decision:'draft',
+    reason:'Cites only Rust without the bullet Kubernetes and Docker terms.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(rustOnly.decision, 'hold')
+  assert.equal(rustOnly.reason, 'uncertain-mandatory-requirement')
+  const fullySupported = await match(bulletProfile, bulletJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional evidence for every bullet term.',
+    'resume-id':'backend',
+    'evidence-ids':['p2', 'p3']
+  }))
+  assert.equal(fullySupported.decision, 'draft')
+
+  const nodeProfile = structuredClone(profile)
+  nodeProfile.evidence.push(
+    {id:'p2', level:'professional', text:'Five years of professional js services.'},
+    {id:'p3', level:'professional', text:'Five years of professional Node.js services.'}
+  )
+  nodeProfile.resumes.backend.push('p2', 'p3')
+  const nodeJob = {
+    ...jobs[1], id:'demo:31', title:'Software Engineer',
+    description:'Requires five years of professional Node.js experience.'
+  }
+  const jsOnly = await match(nodeProfile, nodeJob, async () => ({
+    decision:'draft',
+    reason:'Cites only js for a Node.js requirement.',
+    'resume-id':'backend',
+    'evidence-ids':['p2']
+  }))
+  assert.equal(jsOnly.decision, 'hold')
+  const nodeJs = await match(nodeProfile, nodeJob, async () => ({
+    decision:'draft',
+    reason:'Cites professional Node.js evidence.',
+    'resume-id':'backend',
+    'evidence-ids':['p3']
+  }))
+  assert.equal(nodeJs.decision, 'draft')
+})
+
 test('createLocal calls loopback Ollama with structured JSON schema', async () => {
   const calls = []
   const fetchStub = async (url, init) => {

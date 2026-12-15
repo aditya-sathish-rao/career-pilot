@@ -472,6 +472,43 @@ test('tampered PDF under pending-owner requeues and redrafts to a valid artifact
   assert.equal((await readApplicationVersion(h.artifactsRoot, 'demo:1', digest)).digest, digest)
 })
 
+test('missing drafted artifact after interrupt requeues and redrafts', async t => {
+  const h = await makeHarness(t)
+  let interrupted = false
+  const interruptPorts = {
+    ...h.basePorts,
+    append: async event => {
+      await h.basePorts.append(event)
+      if (!interrupted && event['job-id'] === 'demo:1' && event.to === 'drafted') {
+        interrupted = true
+        throw new Error('simulated interruption after drafting')
+      }
+    },
+  }
+  await assert.rejects(
+    run(h.profile, interruptPorts, h.local, null, h.store, h.clock),
+    /simulated interruption after drafting/,
+  )
+  const drafted = await h.history.latest('demo:1')
+  assert.equal(drafted.to, 'drafted')
+  const digest = drafted.digest
+  await rm(applicationVersionDirectory(h.artifactsRoot, 'demo:1', digest), { recursive: true, force: true })
+
+  const requeued = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const requeuedJob = requeued.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(requeuedJob.decision, 'requeued')
+  assert.equal(requeuedJob.state, 'selected')
+  assert.equal(requeuedJob.reason, 'artifact-missing')
+  assert.equal((await h.history.latest('demo:1')).to, 'selected')
+
+  const redrafted = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const redraftJob = redrafted.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(redraftJob.decision, 'draft')
+  assert.equal(redraftJob.state, 'pending-owner')
+  assert.equal(redraftJob.digest, digest)
+  assert.equal((await readApplicationVersion(h.artifactsRoot, 'demo:1', digest)).digest, digest)
+})
+
 test('profile evidence changes re-evaluate scanned jobs under whole-profile invalidation', async t => {
   const h = await makeHarness(t)
   const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)

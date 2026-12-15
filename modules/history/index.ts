@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Event, Ports, State } from '../../contracts/v1.ts'
-import { ApplicationArtifactError, readApplicationVersion } from './artifacts.ts'
+import { ApplicationArtifactError, jobKey, readApplicationVersion } from './artifacts.ts'
 
 export {
   ApplicationArtifactError,
@@ -306,7 +306,6 @@ const pendingFor = (event: Event): PendingNotice[] => {
   return [{ digest: event.digest, 'queued-at': event.at }]
 }
 
-const jobKey = (jobId: string): string => createHash('sha256').update(jobId, 'utf8').digest('hex')
 
 const clockIso = (clock?: HistoryClock): string => {
   const value = clock ? clock() : new Date()

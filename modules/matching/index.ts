@@ -234,33 +234,29 @@ function relevanceTerms(text:string): Set<string> {
   return terms
 }
 
-const YEAR_REQUIREMENT_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
-
 function jobTechnologyTerms(job:Job): Set<string>[] {
   const sets: Set<string>[] = []
-  const parts = job.description.split(/([.!?;\n]+)/)
+  const protectedText = job.description.replace(/([A-Za-z0-9])\.([A-Za-z0-9])/g, '$1\u001f$2')
+  const parts = protectedText.split(/([.!?;\n]+)/)
   let current: Set<string> | null = null
-  for (let index = 0; index < parts.length; index += 2) {
-    const fragment = parts[index]
+  for (let index = 0; index < parts.length; index += 1) {
+    if (index % 2 === 1) continue
+    const fragment = (parts[index] ?? '').replace(/\u001f/g, '.')
     const delimiter = index > 0 ? parts[index - 1] : ''
-    const continuation = current !== null && /[;\n]/.test(delimiter) && !/[.!?]/.test(delimiter)
-    const qualifies = PROFESSIONAL_PATTERN.test(fragment) || YEAR_REQUIREMENT_PATTERN.test(fragment) ||
+    const bulletContinuation = current !== null && /\n/.test(delimiter) && /^\s*[-*\u2022]/.test(fragment)
+    const continuation = bulletContinuation ||
+      (current !== null && /[;\n]/.test(delimiter) && !/[.!?]/.test(delimiter))
+    const qualifies = PROFESSIONAL_PATTERN.test(fragment) || YEAR_PATTERN.test(fragment) ||
       MANDATORY_PATTERN.test(fragment) || QUALIFICATION_PATTERN.test(fragment)
     if (!continuation && !qualifies) {
       current = null
       continue
     }
-    const text = fragment.replace(YEAR_REQUIREMENT_PATTERN, ' ')
-    const terms = new Set<string>()
-    for (const token of text.toLowerCase().match(/[a-z][a-z0-9+#]*/g) ?? []) {
-      if (/^[a-z]\+$/.test(token)) continue
-      if (RELEVANCE_STOPWORDS.has(token)) continue
-      terms.add(token)
-    }
+    const terms = relevanceTerms(fragment.replace(YEAR_PATTERN, ' '))
     if (continuation && current !== null) {
       for (const term of terms) current.add(term)
     } else {
-      current = terms
+      current = new Set(terms)
       sets.push(current)
     }
   }

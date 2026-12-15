@@ -54,7 +54,7 @@ draft(profile, job, match, local, feedback):
 
 Use a test renderer with synthetic bytes. Verify changed bytes change the hash. Test claim provenance, formatting, missing answers and feedback. Use formal CV language and personal letter samples. Optional Humanizer edits must precede review and repeat evidence checks. Never invent metrics or send raw writing samples externally.
 
-## E — Independent review
+## E — Deferred until owner opts in — Independent review
 
 ```text
 judge(job, kit, evidence, digest, remote):
@@ -114,7 +114,9 @@ run(profile, ports, local, remote, store, clock):
     persist found, call match, persist skip/hold or selected
     for attempt in 0..2:
       draft and persist immutable artifacts before drafted
-      recompute digest, judge using only the selected facts
+      recompute digest and hold incomplete kits
+      if manual: persist pending-owner, queue notice, break without any judge call
+      otherwise judge using only the selected facts
       if pass and all checks clean: persist reviewed, queue notice, break
       if revise and attempt < 2: persist selected and feedback, continue
       persist held and break

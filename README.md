@@ -2,7 +2,17 @@
 
 A personal job search assistant for a headless M2 Pro Mac mini with 16 GB RAM. This repository is a build plan and executable scaffold. The pipeline is still to be implemented.
 
-**First milestone** — add a Rust portfolio project, find a relevant job, draft grounded materials, get a separate GPT review, then open a private review link on a phone. The owner submits manually. No external service is needed to develop the offline demo.
+## Local preview
+
+Run `npm run demo` with Ollama running, qwen3.5:4b installed and Career-Ops in ~/Projects/career-ops. This separate preview uses local Ollama to select one fact, quotes it in a template and runs the Career-Ops wording check. It prints to your terminal without saving or sending an application. Review the facts yourself. No credentials, benchmark set, Hermes session or GPT required.
+
+For one real role, keep a private JSON file outside the repo. Run `npm run demo -- /absolute/path/to/job.json qwen3.5:9b`. Use a short posting and standalone verified statements. Example:
+
+```json
+{"job":{"title":"Rust Developer","company":"Example Labs","description":"Build HTTP services in Rust."},"evidence":["I built a personal HTTP server with Rust and Tokio.","I designed a poster."]}
+```
+
+**First milestone** — add a Rust portfolio project, find a relevant job, draft grounded materials, queue them for manual review, then open a private review link on a phone. The owner submits manually. No external service is needed to develop the offline demo.
 
 ## Start here
 

@@ -65,3 +65,7 @@ test('every agent brief includes the Vault policy and offline boundary',()=>{
     assert.match(brief,/fake transports and no live credentials/)
   }
 })
+test('manual integration does not depend on GPT',()=>{
+  assert.ok(!tasks.find(row=>row[0]==='I')[2].includes('E'))
+  assert.match(execFileSync(process.execPath,['scripts/brief.mjs','I'],{encoding:'utf8'}),/pending-owner/)
+})

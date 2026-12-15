@@ -21,7 +21,7 @@ export type Kit = {
 export type Review = {
   verdict:'pass'|'revise'|'hold', issues:string[], unsupported:string[], digest:string
 }
-export type State = 'found'|'selected'|'drafted'|'reviewed'|'approved'|'rejected'|'held'|'skipped'|'applied'
+export type State = 'found'|'selected'|'drafted'|'pending-owner'|'reviewed'|'approved'|'rejected'|'held'|'skipped'|'applied'
 export type Event = {
   'job-id':string, digest:string|null, from:State|null, to:State,
   actor:'runner'|'owner', at:string, reason:string

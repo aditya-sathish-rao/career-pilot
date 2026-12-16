@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import {createHash} from 'node:crypto'
 import test from 'node:test'
 
 import {
@@ -8,8 +7,6 @@ import {
   sourceDigest,
   verifyFact,
 } from './index.ts'
-
-const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex')
 
 test('proposeEvidence extracts facts whose byte slice equals the excerpt', () => {
   const text =
@@ -23,7 +20,7 @@ test('proposeEvidence extracts facts whose byte slice equals the excerpt', () =>
   assert.equal(facts[0].category, 'employment')
   assert.deepEqual(facts[0].dates, {start: '2021', end: '2024'})
   assert.equal(facts[0].verification, 'proposed')
-  assert.equal(facts[0]['source-digest'], sha256(text))
+  assert.equal(facts[0]['source-digest'], '64f81f1082a02189254d48dc499ccde9f27aa261719d64a3c4df543628d01ecf')
   assert.equal(facts[0]['source-id'], 'src-synthetic-a')
   assert.equal(facts[1].category, 'education')
 
@@ -86,6 +83,32 @@ test('date ranges only accept a plain hyphen', () => {
     text: 'Beta | employment | 2017\u20142021 | Worked there.\n',
   })
   assert.equal(emDash.dates, null)
+})
+
+test('plain lines with a year or year range keep dates null', () => {
+  const [yearOnly] = proposeEvidence({'source-id': 'src-year-only', text: '2022\n'})
+  assert.equal(yearOnly.dates, null)
+  assert.equal(yearOnly.category, 'other')
+
+  const [rangeLine] = proposeEvidence({
+    'source-id': 'src-range-line',
+    text: '2017-2021 Mentored two juniors.\n',
+  })
+  assert.equal(rangeLine.dates, null)
+  assert.equal(rangeLine.category, 'other')
+})
+
+test('unpaired surrogates keep the excerpt equal to the byte slice', () => {
+  const text = 'a\ud800b\n'
+  const [fact] = proposeEvidence({'source-id': 'src-surrogate', text})
+  const bytes = Buffer.from(text, 'utf8')
+  assert.equal(bytes.subarray(fact.start, fact.end).toString('utf8'), fact.excerpt)
+  assert.equal(fact.excerpt, 'a\uFFFDb')
+
+  const verified = verifyFact([fact], fact.id)
+  const reconciled = reconcileSource(verified, {'source-id': 'src-surrogate', text})
+  assert.equal(reconciled.facts[0].verification, 'verified')
+  assert.deepEqual(reconciled.invalidated, [])
 })
 
 test('only owner verification promotes the named fact', () => {

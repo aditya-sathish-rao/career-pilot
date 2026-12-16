@@ -60,14 +60,15 @@ function validateSource(source: ImportSource): {text: string, digest: string} {
     fail('invalid-source', 'source-id must be a non-empty string')
   }
   if (typeof source.text !== 'string') fail('invalid-source', 'text must be a string')
-  if (Buffer.byteLength(source.text, 'utf8') > MAX_SOURCE_BYTES) {
+  const text = Buffer.from(source.text, 'utf8').toString('utf8')
+  if (Buffer.byteLength(text, 'utf8') > MAX_SOURCE_BYTES) {
     fail('source-too-large', String(MAX_SOURCE_BYTES))
   }
-  const digest = sourceDigest(source.text)
+  const digest = sourceDigest(text)
   if (source.digest !== undefined && source.digest !== digest) {
     fail('source-digest-mismatch', source['source-id'])
   }
-  return {text: source.text, digest}
+  return {text, digest}
 }
 
 function parseDates(value: string): FactDates | null {

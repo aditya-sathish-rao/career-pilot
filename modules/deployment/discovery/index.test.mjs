@@ -76,3 +76,22 @@ test('unrecognized packet fields and hung launches fail closed',async()=>{
   const hung=worker({...settings,timeoutMs:10,launch:()=>new Promise(()=>{})})
   await assert.rejects(hung({type:'lite',numResults:5,query:'rust'}),/unavailable/)
 })
+test('configured discovery enforces the worker boundary while native jobs remain available',async()=>{
+  const {configure}=await import('./index.ts')
+  const job={id:'1',title:'Rust',company:'Luna',url:'https://example.invalid/1',description:'Rust projects'}
+  let calls=0
+  const options={root:fresh(),clock,approved:['Rust'],domains:[],nativeScan:async()=>({jobs:[job]}),
+    confirmPosting:async()=>null,access:{offline:false,verified:true,grant:{purpose:'exa',approved:true,expires:'2026-01-02'},
+    launch:async()=>{calls++;return []}}}
+  const plan={titles:['Rust'],keywords:[],queries:['Rust']}
+  const disabled=configure(options)
+  assert.deepEqual(await disabled.scan(plan),[job])
+  assert.deepEqual(await disabled.research('example.invalid','Rust'),[])
+  assert.equal(calls,0)
+  const expired=configure({...options,flags:{exa:true},access:{...options.access,grant:null}})
+  assert.deepEqual(await expired.scan(plan),[job])
+  assert.equal(calls,0)
+  const enabled=configure({...options,root:fresh(),flags:{exa:true},access:options.access})
+  assert.deepEqual(await enabled.scan(plan),[job])
+  assert.equal(calls,1)
+})

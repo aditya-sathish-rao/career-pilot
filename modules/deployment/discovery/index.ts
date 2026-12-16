@@ -13,9 +13,43 @@ import {create as social} from '../../discovery/social/index.ts'
 import {samplePdf} from './sample-pdf.ts'
 import {updatePortals} from './portals.ts'
 export {restore,updatePortals} from './portals.ts'
-export {worker} from './worker.ts'
+import {worker} from './worker.ts'
+export {worker}
 
 type Flags={exa?:boolean,social?:boolean,research?:boolean,'direct-x'?:boolean,portals?:boolean}
+type Scanner=Parameters<typeof discovery>[0]
+type Meter=Parameters<typeof metered>[0]
+type Configuration=Pick<Scanner,'root'|'clock'|'nativeScan'|'confirmPosting'|'tracked'|'queries'|'exclusions'> &
+  Pick<Meter,'approved'|'domains'|'locations'> & {
+    flags?:Flags,channels?:string[],manual?:Parameters<typeof social>[0]['manual'],
+    access?:Omit<Parameters<typeof worker>[0],'clock'|'enabled'>,
+    fixtureTransport?:Meter['transport']
+  }
+
+export function configure(options:Configuration) {
+  const {clock,root,flags={},access,fixtureTransport,approved,domains,locations}=options
+  const transport=access?worker({...access,clock,enabled:flags.exa===true || flags.research===true || flags.social===true}):fixtureTransport
+  const x=metered({root,clock,approved,domains,locations,transport:transport??(async()=>{throw Error('unavailable')})})
+  const sources=social({root,clock,manual:options.manual,channels:options.channels??['github'],search:x.search})
+  const scanner=discovery({
+    root,clock,stats:x.stats,nativeScan:options.nativeScan,confirmPosting:options.confirmPosting,
+    queries:options.queries,tracked:options.tracked,exclusions:options.exclusions,
+    search:flags.exa===true?x.search:undefined,collect:flags.social===true?sources.collect:undefined,
+    dismissed:sources.dismissed
+  })
+  return {
+    scan:scanner.scan,
+    dismiss:sources.dismiss,
+    research:flags.research===true?x.research:async()=>[],
+    report() {
+      const report=scanner.report()
+      report.counts['paid-calls']=x.stats.calls
+      report.counts['cache-hits']=x.stats.hits
+      return {...report,held:[...(flags['direct-x']?['direct-x']:[]),...(x.stats.stopped?['exa']:[])]}
+    }
+  }
+}
+
 const question='What have you built with Rust?'
 const fact=fixture.profile.evidence[0]
 const claim={text:fact.text,'evidence-ids':[fact.id]}
@@ -40,17 +74,14 @@ export async function dryRun({root,clock,flags={}}:{root:string,clock:()=>Date,f
   const config=readFileSync(portalPath,'utf8')
   if (config!==initial && config!==appended) throw Error('unexpected-fixture-config')
   const tracked=config===appended
-  const x=metered({root:state,clock,approved:['Rust','Rust Developer hiring','Systems Engineer hiring','engineering'],
-    domains:['luna.invalid','github.com'],transport:async packet=>{
+  const scanner=configure({root:state,clock,flags,approved:['Rust','Rust Developer hiring','Systems Engineer hiring','engineering'],
+    domains:['luna.invalid','github.com'],fixtureTransport:async packet=>{
       if (packet.query==='engineering') return [{url:'https://luna.invalid/team',title:'Our team uses Kubernetes.',verified:true}]
       if (packet.query==='rust') return [{url:mirror,title:'Rust Developer at Luna Labs'}]
       if (packet.query==='rust developer hiring') return [{url:'https://github.com/example/example/issues/1',title:'Hiring Rust developers. Details to follow.'}]
       return []
-    }})
-  const sources=social({root:state,clock,channels:['github'],search:x.search})
-  const scanner=discovery({root:state,clock,stats:x.stats,
-    search:flags.exa?x.search:undefined,collect:flags.social?sources.collect:undefined,
-    dismissed:sources.dismissed,tracked:tracked?[board]:[],exclusions:fixture.profile['excluded-companies'],
+    },
+    tracked:tracked?[board]:[],exclusions:fixture.profile['excluded-companies'],
     queries:[{query:'Rust',domains:['luna.invalid'],board:board.key}],
     nativeScan:async()=>({jobs:tracked?[...fixture.jobs,opening,second]:fixture.jobs,outcomes:tracked?{[board.key]:'success'}:{}}),
     confirmPosting:async lead=>lead['source-url']===mirror?{job:opening,verified:true,open:true,
@@ -59,7 +90,6 @@ export async function dryRun({root,clock,flags={}}:{root:string,clock:()=>Date,f
   const d=drafting({artifactsRoot,renderer:samplePdf,questions:[question]})
   const result=await run(fixture.profile,{...h,compile,scan:scanner.scan,match,draft:d.draft,notify:async()=>{}},
     local,null,{root:state,artifactsRoot},clock)
-  const report=scanner.report()
   const reviews=[]
   const research=[]
   for (const job of result.jobs) {
@@ -68,16 +98,15 @@ export async function dryRun({root,clock,flags={}}:{root:string,clock:()=>Date,f
     if (version.digest!==job.digest) throw Error('stale-digest')
     reviews.push(version)
     if (flags.research && version.record.job.company===board.name && !research.length)
-      research.push(...await x.research('luna.invalid','engineering'))
+      research.push(...await scanner.research('luna.invalid','engineering'))
   }
-  report.counts['paid-calls']=x.stats.calls
-  report.counts['cache-hits']=x.stats.hits
+  const report=scanner.report()
   let updated=false
   if (flags.portals && report.proposals.length) {
     updated=await updatePortals({root,enabled:true,proposal:report.proposals[0],
       inspect:async()=>({tracked:[{name:'Example Labs'}],exclusions:fixture.profile['excluded-companies']}),
       resolve:async()=>board,approve:(_,after)=>after===appended,validate:async path=>readFileSync(path,'utf8')===appended})
   }
-  return {...report,updated,held:flags['direct-x']?['direct-x']:[],reviews,research,jobs:result.jobs,
+  return {...report,updated,reviews,research,jobs:result.jobs,
     notices:result.notices.filter(n=>n.status==='delivered').length}
 }

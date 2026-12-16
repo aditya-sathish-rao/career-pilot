@@ -52,3 +52,22 @@ node --input-type=module -e "import {restore} from './modules/deployment/discove
 ~~~
 
 Restore refuses to overwrite later manual edits. Compare and reconcile those privately. No command here starts a scheduler, opens a real account or submits an application.
+
+## Adapter boundary
+
+Create configure(options) once per run. Inject the native scanner and independent official posting verifier. Supply approved public terms and domains separately from private profile data. Use the returned scan under the existing runner lock. Pass access only for the reviewed launcher boundary. The command uses fixtureTransport exclusively. Every Exa-backed channel shares the same ledger. Counts are conservative dispatch reservations, including failed attempts. Perform research only for shortlisted employers without adequate direct sources. Call dismiss between runs with the lead key from report(). Hold live use until the source and launch checks above pass.
+
+## Review record
+
+All changes are local. Each row gives the base and first candidate. The tests in each directory exercise both acceptance and hold paths. Run node --test followed by the pilot above. No independent fleet review is implied.
+
+| Ticket | Base | Candidate | Evidence |
+|---|---|---|---|
+| W4-H | 8028325 | 210d5bb | Source pins and unavailable channels |
+| W4-X | 210d5bb | 4774826 | Last reservation, cache and UTC reset |
+| W4-S | 4774826 | 5f50814 | Alias, dismissal and dual budget |
+| W4-P | 5f50814 | c0a6ee1 | Empty board, exclusion and mismatched host |
+| W4-I | c0a6ee1 | f63b369 | Two scans, duplicate and outage |
+| W4-J | f63b369 | c6b447c | Portal restore, grants and offline review |
+
+One follow-up batch each for P (c6b447c to 25767e6, gh alias), I (25767e6 to b4601b2, shared provenance and optional state outage), and J (b4601b2 to the deployment wiring commit, flag and worker integration). No changes to matching. Physical phone, installed provider versions, live service identity, performance and scheduled operation remain unverified.

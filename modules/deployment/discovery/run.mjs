@@ -21,7 +21,7 @@ if (args.some(arg=>!switches.some(name=>arg==='--'+name))) {
     console.log('\n'+label)
     console.log(counts['paid-calls']+' simulated requests · '+counts['cache-hits']+' cache hits · '+
       counts['skipped-board-queries']+' covered queries skipped · '+result.notices+' new simulated notices')
-    if (result.held.length) console.log('Direct X unavailable. Only public indexed or manual links are supported.')
+    if (result.held.includes('direct-x')) console.log('Direct X unavailable. Only public indexed or manual links are supported.')
     if (result.updated) console.log('Added Luna Labs to the temporary portal file. Its next scan will be direct.')
     for (const job of result.jobs) {
       const review=result.reviews.find(item=>item.digest===job.digest)

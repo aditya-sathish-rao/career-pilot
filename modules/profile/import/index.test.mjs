@@ -74,6 +74,20 @@ test('lines without metadata become proposed other facts', () => {
   assert.equal(fact.verification, 'proposed')
 })
 
+test('date ranges only accept a plain hyphen', () => {
+  const [enDash] = proposeEvidence({
+    'source-id': 'src-en-dash',
+    text: 'Acme | employment | 2017\u20132021 | Worked there.\n',
+  })
+  assert.equal(enDash.dates, null)
+
+  const [emDash] = proposeEvidence({
+    'source-id': 'src-em-dash',
+    text: 'Beta | employment | 2017\u20142021 | Worked there.\n',
+  })
+  assert.equal(emDash.dates, null)
+})
+
 test('only owner verification promotes the named fact', () => {
   const text = 'Acme Corp | employment | 2021-2024 | Led migration.\nBeta | project | 2023 | Built tool.\n'
   const proposed = proposeEvidence({'source-id': 'src-verify', text})

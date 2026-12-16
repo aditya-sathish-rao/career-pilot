@@ -73,7 +73,7 @@ function validateSource(source: ImportSource): {text: string, digest: string} {
 function parseDates(value: string): FactDates | null {
   const trimmed = value.trim()
   if (!trimmed) return null
-  const range = trimmed.match(/^(\d{4})\s*[-–—]\s*(\d{4}|present)$/i)
+  const range = trimmed.match(/^(\d{4})\s*-\s*(\d{4}|present)$/i)
   if (range) return {start: range[1], end: range[2].toLowerCase()}
   if (/^\d{4}$/.test(trimmed)) return {start: trimmed, end: null}
   return null

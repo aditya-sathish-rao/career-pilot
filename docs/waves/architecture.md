@@ -72,7 +72,7 @@ on optional failure: retain all native results and report reduced coverage
 
 ## Wave 5 · grounded desktop application kit
 
-W5-C publishes sample records for each boundary. Job requirements carry ID, source range, text and required flag. Selection returns requirement ID, supporting fact IDs and gaps. Draft claims carry text and fact IDs. Answers contain field ID, exact value, source and owner decision. Hold reasons have stable codes and a display message. Return a discriminated ready or held result from each stage. Test an exact match, missing tenure, changed numeric claim and an unsupported question.
+W5-C publishes sample records for each boundary; see [modules/application/contracts/README.md](../../modules/application/contracts/README.md) for the v2 record shapes, validation rules, error codes and fixtures. Test an exact match, missing tenure, changed numeric claim and an unsupported question.
 
 ~~~text
 for job in rankedConfirmedOpenings:

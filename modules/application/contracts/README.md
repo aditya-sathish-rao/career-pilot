@@ -65,7 +65,7 @@ do. Non-finite, non-integer or non-safe numbers are rejected with
 
 ## Fixtures
 
-`fixtures/` holds positive and negative pairs per stage plus whole-kit cases
+`fixtures/` holds positive and negative samples per stage plus whole-kit cases
 (`kit.positive.json`, `kit.negative-*.json`). Stage files are either the bare
 stage record (`requirements.positive.json`, `requirements.held.json`,
 `hold-reason.positive.json`) or a wrapper

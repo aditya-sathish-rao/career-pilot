@@ -79,8 +79,10 @@ function parseDates(value: string): FactDates | null {
   return null
 }
 
-function factId(digest: string, start: number, end: number): string {
-  const key = createHash('sha256').update(`${digest}\0${start}\0${end}`, 'utf8').digest('hex')
+function factId(sourceId: string, digest: string, start: number, end: number): string {
+  const key = createHash('sha256')
+    .update(`${sourceId}\0${digest}\0${start}\0${end}`, 'utf8')
+    .digest('hex')
   return `fact-${key.slice(0, 16)}`
 }
 
@@ -97,16 +99,15 @@ export function proposeEvidence(source: ImportSource): Fact[] {
   const {text, digest} = validateSource(source)
   const facts: Fact[] = []
 
-  let lineStart = 0
+  let lineByteStart = 0
   for (const line of text.split('\n')) {
     const trimmed = line.trim()
     if (trimmed) {
       // The excerpt is the trimmed line; its byte range is located
       // inside the line rather than assuming the line is unindented.
-      const excerptStart = lineStart + line.indexOf(trimmed)
-      const excerptEnd = excerptStart + trimmed.length
-      const start = Buffer.byteLength(text.slice(0, excerptStart), 'utf8')
-      const end = Buffer.byteLength(text.slice(0, excerptEnd), 'utf8')
+      const offsetInLine = line.indexOf(trimmed)
+      const start = lineByteStart + Buffer.byteLength(line.slice(0, offsetInLine), 'utf8')
+      const end = start + Buffer.byteLength(trimmed, 'utf8')
       const parts = trimmed.split('|').map(part => part.trim())
 
       let category: FactCategory = 'other'
@@ -122,7 +123,7 @@ export function proposeEvidence(source: ImportSource): Fact[] {
       }
 
       facts.push({
-        id: factId(digest, start, end),
+        id: factId(source['source-id'], digest, start, end),
         'source-id': source['source-id'],
         'source-digest': digest,
         start,
@@ -134,7 +135,7 @@ export function proposeEvidence(source: ImportSource): Fact[] {
         verification: 'proposed',
       })
     }
-    lineStart += line.length + 1
+    lineByteStart += Buffer.byteLength(line, 'utf8') + 1
   }
   return facts
 }

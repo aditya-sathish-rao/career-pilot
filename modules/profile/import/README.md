@@ -30,8 +30,9 @@ private and pass only the opaque `source-id` onward.
 `{id, 'source-id', 'source-digest', start, end, excerpt, category,
 organization, dates, verification}`. `id` is
 `fact-` plus the first 16 hex characters of
-`sha256(source digest || 0x00 || start || 0x00 || end)`, so replay of
-the same source yields identical IDs. `start`/`end` are a half-open
+`sha256(source-id || 0x00 || source digest || 0x00 || start || 0x00 || end)`, so replay of
+the same source yields identical IDs and different sources keep distinct IDs
+for identical text. `start`/`end` are a half-open
 UTF-8 byte range and the stored `excerpt` is exactly
 `Buffer.from(text, 'utf8').subarray(start, end)` decoded as UTF-8.
 `category` is one of `employment`, `education`, `project`, `skill`,

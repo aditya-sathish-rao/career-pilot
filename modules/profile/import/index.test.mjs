@@ -138,6 +138,33 @@ test('verified facts from another source never leak across identical text', () =
   assert.deepEqual(reconciled.invalidated, [])
 })
 
+test('byte offsets stay exact across indented multiline astral input', () => {
+  const text = '  🚀 First line.\n\n   Café second line.\n'
+  const facts = proposeEvidence({'source-id': 'src-multiline-utf8', text})
+  const bytes = Buffer.from(text, 'utf8')
+  assert.equal(facts.length, 2)
+  assert.equal(facts[0].excerpt, '🚀 First line.')
+  assert.equal(facts[1].excerpt, 'Café second line.')
+  for (const fact of facts) {
+    assert.equal(bytes.subarray(fact.start, fact.end).toString('utf8'), fact.excerpt)
+  }
+})
+
+test('identical text in different sources yields distinct fact IDs', () => {
+  const text = 'Acme Corp | employment | 2021-2024 | Led migration.\n'
+  const [factA] = proposeEvidence({'source-id': 'src-a', text})
+  const [factB] = proposeEvidence({'source-id': 'src-b', text})
+  assert.notEqual(factA.id, factB.id)
+
+  const verifiedB = verifyFact([factA, factB], factB.id)
+  assert.equal(verifiedB[0].verification, 'proposed')
+  assert.equal(verifiedB[1].verification, 'verified')
+
+  const verifiedBoth = verifyFact(verifiedB, factA.id)
+  assert.equal(verifiedBoth[0].verification, 'verified')
+  assert.equal(verifiedBoth[1].verification, 'verified')
+})
+
 test('unchanged sources retain verification across replay', () => {
   const text = 'Acme Corp | employment | 2021-2024 | Led migration.\n'
   const proposed = proposeEvidence({'source-id': 'src-same', text})

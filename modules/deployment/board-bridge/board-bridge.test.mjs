@@ -154,6 +154,29 @@ test('url alias fallback skips invalid candidates and uses the first valid url',
   assert.equal(out.jobs[0].url, 'https://hosted.example.test/1')
 })
 
+test('a reader that returns jobs synchronously is mapped like an async reader', async () => {
+  const out = await readBoards({
+    boards: [boards[0]], clock,
+    readers: readers({g: () => [job('sync:1')], l: async () => [], a: async () => []}),
+  })
+  assert.equal(out.results[0].status, 'ok')
+  assert.deepEqual(out.jobs.map(j => j.id), ['sync:1'])
+})
+
+test('a record-shaped rejection keeps its code and message', async () => {
+  const out = await readBoards({
+    boards: [boards[0]], clock,
+    readers: readers({
+      g: async () => { throw {code: 'board-unavailable', message: '  service   down  '} },
+      l: async () => [],
+      a: async () => [],
+    }),
+  })
+  assert.equal(out.results[0].status, 'error')
+  assert.equal(out.results[0].error.code, 'board-unavailable')
+  assert.equal(out.results[0].error.message, 'service down')
+})
+
 test('missing reader and unsupported provider are per-board errors, not throws', async () => {
   const out = await readBoards({
     boards: [...boards, {provider: 'indeed', board: 'x', company: 'X'}], clock,

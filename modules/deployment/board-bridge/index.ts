@@ -42,7 +42,7 @@ export type BoardReadResult = {
 export type ProviderReader = (
   request: BoardRequest,
   context: {signal: AbortSignal},
-) => Promise<unknown>
+) => unknown
 
 export type ReadBoardsOptions = {
   boards: BoardRequest[]
@@ -64,7 +64,11 @@ function codedError(code: string): Error {
 }
 
 function boundedMessage(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error)
+  const raw = error instanceof Error
+    ? error.message
+    : isRecord(error) && typeof error.message === 'string'
+      ? error.message
+      : String(error)
   return raw.replace(/\s+/g, ' ').trim().slice(0, 200) || 'board-error'
 }
 
@@ -153,7 +157,7 @@ async function readOne(
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const pending = reader(request, {signal: controller.signal})
+    const pending = Promise.resolve(reader(request, {signal: controller.signal}))
     void pending.catch(() => {}) // a late rejection after a timeout stays handled
     const raw = timeoutMs > 0
       ? await Promise.race([

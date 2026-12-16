@@ -153,10 +153,10 @@ export function selectFacts(requirements: Requirement[], verifiedProfile: Verifi
     if (!supported) {
       supporting = []
     } else if (needed.size === 0) {
-       supporting = [...scored].sort((a, b) => a.id < b.id ? -1 : 1).slice(0, 1).map(entry => entry.id)
+      supporting = [...scored].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).slice(0, 1).map(entry => entry.id)
     } else {
       supporting = [...scored]
-        .sort((a, b) => b.matched.length - a.matched.length || (a.id < b.id ? -1 : 1))
+        .sort((a, b) => b.matched.length - a.matched.length || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map(entry => entry.id)
     }
     selections.push({'requirement-id': requirement.id, 'fact-ids': supporting})

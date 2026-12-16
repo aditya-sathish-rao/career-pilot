@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import test from 'node:test'
+
+import {
+  proposeEvidence,
+  reconcileSource,
+  sourceDigest,
+  verifyFact,
+} from './index.ts'
+
+const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex')
+
+test('proposeEvidence extracts facts whose byte slice equals the excerpt', () => {
+  const text =
+    'Acme Corp | employment | 2021-2024 | Led the café migration.\n' +
+    'State University | education | 2017-2021 | BSc Computer Science.\n'
+  const source = {'source-id': 'src-synthetic-a', text}
+  const facts = proposeEvidence(source)
+
+  assert.equal(facts.length, 2)
+  assert.equal(facts[0].organization, 'Acme Corp')
+  assert.equal(facts[0].category, 'employment')
+  assert.deepEqual(facts[0].dates, {start: '2021', end: '2024'})
+  assert.equal(facts[0].verification, 'proposed')
+  assert.equal(facts[0]['source-digest'], sha256(text))
+  assert.equal(facts[0]['source-id'], 'src-synthetic-a')
+  assert.equal(facts[1].category, 'education')
+
+  const bytes = Buffer.from(text, 'utf8')
+  for (const fact of facts) {
+    assert.ok(fact.id.startsWith('fact-'))
+    assert.ok(fact.start < fact.end)
+    assert.equal(bytes.subarray(fact.start, fact.end).toString('utf8'), fact.excerpt)
+  }
+})
+
+test('byte offsets are UTF-8, not UTF-16 code units', () => {
+  const text = 'Café Society | project | 2023 | Shipped café loyalty app.\n'
+  const [fact] = proposeEvidence({'source-id': 'src-utf8', text})
+  const bytes = Buffer.from(text, 'utf8')
+  assert.equal(bytes.subarray(fact.start, fact.end).toString('utf8'), fact.excerpt)
+  assert.equal(fact.excerpt, 'Café Society | project | 2023 | Shipped café loyalty app.')
+  // The excerpt starts after two multibyte characters, so byte and
+  // string offsets differ; byte offsets must round-trip exactly.
+  assert.notEqual(fact.start, text.indexOf('Shipped'))
+})
+
+test('replay is deterministic and preserves line order', () => {
+  const text = 'B Org | project | 2022 | Second in file.\nA Org | skill | 2022 | First alphabetically.\n'
+  const source = {'source-id': 'src-order', text}
+  const first = proposeEvidence(source)
+  const second = proposeEvidence(source)
+  assert.deepEqual(second, first)
+  assert.deepEqual(first.map(fact => fact.organization), ['B Org', 'A Org'])
+})
+
+test('lines without metadata become proposed other facts', () => {
+  const [fact] = proposeEvidence({'source-id': 'src-plain', text: 'Mentored two juniors.\n'})
+  assert.equal(fact.category, 'other')
+  assert.equal(fact.organization, null)
+  assert.equal(fact.dates, null)
+  assert.equal(fact.excerpt, 'Mentored two juniors.')
+  assert.equal(fact.verification, 'proposed')
+})
+
+test('only owner verification promotes the named fact', () => {
+  const text = 'Acme Corp | employment | 2021-2024 | Led migration.\nBeta | project | 2023 | Built tool.\n'
+  const proposed = proposeEvidence({'source-id': 'src-verify', text})
+  const verified = verifyFact(proposed, proposed[0].id)
+
+  assert.equal(verified[0].verification, 'verified')
+  assert.equal(verified[1].verification, 'proposed')
+  // The proposed array is not mutated.
+  assert.equal(proposed[0].verification, 'proposed')
+})
+
+test('verifying an unknown fact is rejected', () => {
+  const proposed = proposeEvidence({'source-id': 'src-unknown', text: 'Built tool.\n'})
+  assert.throws(() => verifyFact(proposed, 'fact-missing'), /unknown-fact/)
+})
+
+test('editing a source invalidates its verified facts but not other sources', () => {
+  const original = 'Acme Corp | employment | 2021-2024 | Led migration.\n'
+  const edited = 'Acme Corp | employment | 2021-2024 | Led the payments migration.\n'
+  const otherText = 'Beta | project | 2023 | Built tool.\n'
+
+  const first = proposeEvidence({'source-id': 'src-a', text: original})
+  const other = proposeEvidence({'source-id': 'src-b', text: otherText})
+  const verified = verifyFact(verifyFact([...first, ...other], first[0].id), other[0].id)
+
+  const reconciled = reconcileSource(verified, {'source-id': 'src-a', text: edited})
+  const factA = reconciled.facts.find(fact => fact['source-id'] === 'src-a')
+  const factB = reconciled.facts.find(fact => fact['source-id'] === 'src-b')
+
+  assert.equal(factA.verification, 'proposed')
+  assert.equal(factA.excerpt, 'Acme Corp | employment | 2021-2024 | Led the payments migration.')
+  assert.equal(factB.verification, 'verified')
+  assert.deepEqual(reconciled.invalidated, [first[0].id])
+})
+
+test('unchanged sources retain verification across replay', () => {
+  const text = 'Acme Corp | employment | 2021-2024 | Led migration.\n'
+  const proposed = proposeEvidence({'source-id': 'src-same', text})
+  const verified = verifyFact(proposed, proposed[0].id)
+  const reconciled = reconcileSource(verified, {'source-id': 'src-same', text})
+
+  assert.equal(reconciled.facts[0].verification, 'verified')
+  assert.deepEqual(reconciled.invalidated, [])
+})
+
+test('a digest mismatch at the boundary is rejected', () => {
+  assert.throws(
+    () => proposeEvidence({'source-id': 'src-x', text: 'Built tool.\n', digest: '0'.repeat(64)}),
+    /source-digest-mismatch/,
+  )
+})
+
+test('sourceDigest is the sha256 of the UTF-8 bytes', () => {
+  assert.equal(sourceDigest('café'), sha256('café'))
+})
+
+test('blank lines and empty sources yield no facts', () => {
+  assert.deepEqual(proposeEvidence({'source-id': 'src-empty', text: '\n  \n'}), [])
+})

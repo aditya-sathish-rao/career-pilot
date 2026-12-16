@@ -101,21 +101,16 @@ export function approvedMappings(skill: RawRecord): string[] {
 function knownEvidenceIds(settings: MappingSettings): Set<string> {
   const known = new Set<string>()
   const evidence = settings.evidence
-  if (Array.isArray(evidence)) {
-    for (const entry of evidence) {
-      if (isRecord(entry)) {
-        if (typeof entry.id !== 'string') fail('invalid-profile', 'evidence entry must have a string id')
-        known.add(entry.id)
-      } else if (typeof entry === 'string') {
-        known.add(entry)
-      } else {
-        fail('invalid-profile', 'evidence entry must be a string or an object with id')
-      }
+  if (evidence !== undefined) {
+    if (!Array.isArray(evidence)) {
+      fail('invalid-profile', 'evidence must be an array of objects with id')
     }
-  } else if (isRecord(evidence)) {
-    for (const id of Object.keys(evidence)) known.add(id)
-  } else if (evidence !== undefined) {
-    fail('invalid-profile', 'evidence must be an array or object')
+    for (const entry of evidence) {
+      if (!isRecord(entry) || typeof entry.id !== 'string') {
+        fail('invalid-profile', 'evidence entry must be an object with a string id')
+      }
+      known.add(entry.id)
+    }
   }
   return known
 }

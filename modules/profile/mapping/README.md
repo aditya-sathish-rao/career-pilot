@@ -32,8 +32,8 @@ Originals are never copied out; output carries IDs only.
   are also accepted); a missing switch means enabled.
 - Alternatives come from `resume-ids`, then legacy `resume-id`, concatenated
   in that order and preserved exactly.
-- Known evidence comes from `evidence` (array of `{id}` or id strings, or
-  an id-keyed object).
+- Known evidence comes from `evidence`, a Profile-shaped array of objects
+  each carrying a string `id`.
 - Malformed structure throws an `Error` with `code: 'invalid-profile'`
   (same convention as `modules/profile`).
 

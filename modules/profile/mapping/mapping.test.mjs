@@ -135,3 +135,62 @@ test('null resume value throws invalid-profile instead of resolving', () => {
   const s = settings({resumes: {backend: null}})
   assert.throws(() => mapProfiles(s), /invalid-profile/)
 })
+
+test('alternate evidence shapes throw invalid-profile', () => {
+  assert.throws(() => mapProfiles(settings({evidence: ['p1']})), /invalid-profile/)
+  assert.throws(() => mapProfiles(settings({evidence: {p1: {level: 'project'}}})), /invalid-profile/)
+})
+
+test('map-form skills treat the map key as the skill name', () => {
+  const result = mapProfiles({
+    skills: {
+      Rust: {
+        name: 'Python', enabled: true,
+        titles: ['Rust Developer'], keywords: ['Rust'],
+        'evidence-ids': ['p1'], 'resume-ids': ['backend'],
+      },
+    },
+    evidence: [{id: 'p1', level: 'project', text: 'Built a system.'}],
+    resumes: {backend: ['p1']},
+  })
+  assert.equal(result.status, 'ready')
+  assert.equal(result.skills.length, 1)
+  assert.equal(result.skills[0].name, 'Rust')
+  assert.equal(result.skills[0]['resume-id'], 'backend')
+})
+
+test('map-form skills normalize string switches and default missing switch to enabled', () => {
+  const s = {
+    skills: {
+      BoolOn: true,
+      BoolOff: false,
+      StrOn: 'on',
+      StrYes: 'yes',
+      StrTrue: 'true',
+      StrOff: 'off',
+      StrNo: 'no',
+      StrFalse: 'false',
+      Defaulted: {titles: [], keywords: [], 'evidence-ids': [], 'resume-ids': ['backend']},
+    },
+  }
+  assert.deepEqual(
+    enabledSkills(s).map(x => x.name),
+    ['BoolOn', 'StrOn', 'StrYes', 'StrTrue', 'Defaulted'],
+  )
+})
+
+test('map-form scalar switches with disabled entries disappear before hold checks', () => {
+  const s = {
+    skills: {
+      Rust: {enabled: 'on', 'evidence-ids': ['p1'], 'resume-ids': ['backend']},
+      Python: 'off',
+      Go: {enabled: false, 'resume-ids': ['missing'], 'evidence-ids': ['ghost']},
+    },
+    evidence: [{id: 'p1'}],
+    resumes: {backend: ['p1']},
+  }
+  const result = mapProfiles(s)
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(result.skills.map(x => x.name), ['Rust'])
+  assert.deepEqual(enabledSkills(s).map(x => x.name), ['Rust'])
+})

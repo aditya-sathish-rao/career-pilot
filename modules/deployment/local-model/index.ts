@@ -215,6 +215,7 @@ export function createLocal(options: LocalOptions): LocalHandle {
     let timer: ReturnType<typeof setTimeout> | undefined
     let timedOut = false
     const onAbort = () => controller.abort()
+    let onSignalAbort: (() => void) | undefined
     job.signal?.addEventListener('abort', onAbort, {once: true})
     try {
       const timeout = new Promise<never>((_resolve, reject) => {
@@ -225,8 +226,12 @@ export function createLocal(options: LocalOptions): LocalHandle {
         }, timeoutMs)
       })
       const aborted = new Promise<never>((_resolve, reject) => {
-        if (job.signal?.aborted) reject(new LocalModelError('aborted'))
-        else job.signal?.addEventListener('abort', () => reject(new LocalModelError('aborted')), {once: true})
+        if (job.signal?.aborted) {
+          reject(new LocalModelError('aborted'))
+        } else {
+          onSignalAbort = () => reject(new LocalModelError('aborted'))
+          job.signal?.addEventListener('abort', onSignalAbort, {once: true})
+        }
       })
       // Transport promise must never surface an unhandled rejection after abort/timeout wins.
       const transport = Promise.resolve().then(() => client(job.request, controller.signal))
@@ -245,6 +250,7 @@ export function createLocal(options: LocalOptions): LocalHandle {
     } finally {
       if (timer !== undefined) clearTimeout(timer)
       job.signal?.removeEventListener('abort', onAbort)
+      if (onSignalAbort !== undefined) job.signal?.removeEventListener('abort', onSignalAbort)
       active = false
       pump()
     }

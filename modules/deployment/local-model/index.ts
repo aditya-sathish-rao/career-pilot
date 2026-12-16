@@ -84,7 +84,11 @@ function loopbackUrl(value: string): URL {
   return u
 }
 
-function defaultClient(request: LocalRequest & {endpoint: string}, signal: AbortSignal): Promise<unknown> {
+function defaultClient(
+  request: LocalRequest & {endpoint: string},
+  signal: AbortSignal,
+  maxResponseBytes: number,
+): Promise<unknown> {
   return fetch(request.endpoint, {
     method: 'POST',
     redirect: 'error',
@@ -93,7 +97,28 @@ function defaultClient(request: LocalRequest & {endpoint: string}, signal: Abort
     headers: {'content-type': 'application/json'},
     body: JSON.stringify({model: request.model ?? 'qwen-local', prompt: request.prompt, stream: false}),
   }).then(async (response) => {
-    const text = await response.text()
+    let text = ''
+    if (response.body) {
+      const reader = response.body.getReader()
+      const chunks: Uint8Array[] = []
+      let bytes = 0
+      try {
+        while (true) {
+          const {done, value} = await reader.read()
+          if (done) break
+          const chunk = value as Uint8Array
+          chunks.push(chunk)
+          bytes += chunk.length
+          if (bytes > maxResponseBytes) {
+            try { await reader.cancel() } catch { /* ignore cleanup errors */ }
+            throw new LocalModelError('response-too-large')
+          }
+        }
+        text = Buffer.concat(chunks).toString('utf8')
+      } finally {
+        reader.releaseLock()
+      }
+    }
     return {status: response.status, url: response.url, text}
   }).catch((error) => {
     if (error instanceof TypeError && (error.message.includes('unexpected redirect') || error.cause?.message === 'unexpected redirect')) {
@@ -140,6 +165,7 @@ type Job = {
   resolve: (value: LocalResult) => void
   reject: (error: unknown) => void
   settled: boolean
+  onQueuedAbort?: () => void
 }
 
 export function createLocal(options: LocalOptions): LocalHandle {
@@ -158,7 +184,7 @@ export function createLocal(options: LocalOptions): LocalHandle {
   const defaultEndpoint = options.endpoint ?? DEFAULT_ENDPOINT
   // Validate the configured endpoint eagerly; per-request endpoints are revalidated.
   loopbackUrl(defaultEndpoint)
-  const client = options.client ?? defaultClient
+  const client = options.client ?? ((req, signal) => defaultClient(req, signal, maxResponseBytes))
   const root = options.root
   const clock = options.clock
   const ledgerPath = join(root, 'local-model.json')
@@ -191,6 +217,7 @@ export function createLocal(options: LocalOptions): LocalHandle {
 
   function settle(job: Job, error: LocalModelError | null, result?: LocalResult) {
     if (job.settled) return
+    if (job.onQueuedAbort !== undefined) job.signal?.removeEventListener('abort', job.onQueuedAbort)
     job.settled = true
     const at = clock().toISOString()
     if (error) {
@@ -260,6 +287,7 @@ export function createLocal(options: LocalOptions): LocalHandle {
     if (active) return
     const job = queue.shift()
     if (!job) return
+    if (job.onQueuedAbort !== undefined) job.signal?.removeEventListener('abort', job.onQueuedAbort)
     // Drop already-aborted queued jobs without occupying the single slot.
     if (job.signal?.aborted) {
       settle(job, new LocalModelError('aborted'))
@@ -290,13 +318,14 @@ export function createLocal(options: LocalOptions): LocalHandle {
           settled: false,
         }
         // Aborting while queued removes the job so the queue never deadlocks on it.
-        signal?.addEventListener('abort', () => {
+        job.onQueuedAbort = () => {
           const index = queue.indexOf(job)
           if (index !== -1) {
             queue.splice(index, 1)
             settle(job, new LocalModelError('aborted'))
           }
-        }, {once: true})
+        }
+        signal?.addEventListener('abort', job.onQueuedAbort, {once: true})
         queue.push(job)
         pump()
       } catch (error) {

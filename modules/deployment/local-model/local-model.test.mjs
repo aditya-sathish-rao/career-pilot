@@ -260,3 +260,61 @@ test('errors are LocalModelError instances with stable code', async () => {
   assert.equal(err.name, 'LocalModelError')
   assert.equal(err.code, 'local-unavailable')
 })
+
+test('default fetch client enforces maxResponseBytes while streaming', async () => {
+  const originalFetch = global.fetch
+  const encoder = new TextEncoder()
+  const endpoint = 'http://127.0.0.1:11434/api/generate'
+  try {
+    global.fetch = () => Promise.resolve({
+      status: 200,
+      url: endpoint,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('x'.repeat(50)))
+          controller.close()
+        }
+      }),
+    })
+    const {local} = setup(undefined, {maxResponseBytes: 30})
+    assert.equal(await code(local.generateLocal({prompt: 'hi'})), 'response-too-large')
+
+    global.fetch = () => Promise.resolve({
+      status: 200,
+      url: endpoint,
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('ok'))
+          controller.close()
+        }
+      }),
+    })
+    const {local: small} = setup(undefined, {maxResponseBytes: 10})
+    assert.equal((await small.generateLocal({prompt: 'hi'})).text, 'ok')
+  } finally {
+    global.fetch = originalFetch
+  }
+})
+
+test('reused AbortSignal does not accumulate queued abort listeners', async () => {
+  const {local} = setup(() => Promise.resolve('ok'))
+  const ac = new AbortController()
+  const signal = ac.signal
+  const activeListeners = new Set()
+  const add = signal.addEventListener.bind(signal)
+  const remove = signal.removeEventListener.bind(signal)
+  signal.addEventListener = (type, listener, options) => {
+    if (type === 'abort') activeListeners.add(listener)
+    return add(type, listener, options)
+  }
+  signal.removeEventListener = (type, listener, options) => {
+    if (type === 'abort') activeListeners.delete(listener)
+    return remove(type, listener, options)
+  }
+  const promises = []
+  for (let i = 0; i < 5; i++) {
+    promises.push(local.generateLocal({prompt: String(i)}, signal))
+  }
+  await Promise.all(promises)
+  assert.equal(activeListeners.size, 0)
+})

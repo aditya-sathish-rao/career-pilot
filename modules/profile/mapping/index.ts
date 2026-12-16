@@ -127,6 +127,7 @@ function resumeEvidence(settings: MappingSettings): Map<string, string[]> {
   }
   if (isRecord(settings.resumes)) {
     for (const [id, refs] of Object.entries(settings.resumes)) {
+      if (refs == null) fail('invalid-profile', `resumes.${id} must be a string array`)
       resumes.set(id, stringArray(refs, `resumes.${id}`))
     }
   }

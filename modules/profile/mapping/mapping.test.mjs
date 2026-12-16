@@ -130,3 +130,8 @@ test('malformed settings throw invalid-profile', () => {
   assert.throws(() => mapProfiles(null), /invalid-profile/)
   assert.throws(() => mapProfiles({skills: 'Rust'}), /invalid-profile/)
 })
+
+test('null resume value throws invalid-profile instead of resolving', () => {
+  const s = settings({resumes: {backend: null}})
+  assert.throws(() => mapProfiles(s), /invalid-profile/)
+})

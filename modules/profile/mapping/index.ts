@@ -91,16 +91,9 @@ export function approvedMappings(skill: RawRecord): string[] {
   if (skill['resume-ids'] != null) {
     candidates.push(...stringArray(skill['resume-ids'], 'resume-ids'))
   }
-  if (skill.resumes != null) {
-    candidates.push(...stringArray(skill.resumes, 'resumes'))
-  }
   if (skill['resume-id'] != null) {
     if (typeof skill['resume-id'] !== 'string') fail('invalid-profile', 'resume-id must be a string')
     candidates.push(skill['resume-id'])
-  }
-  if (skill.resume != null) {
-    if (typeof skill.resume !== 'string') fail('invalid-profile', 'resume must be a string')
-    candidates.push(skill.resume)
   }
   return candidates
 }
@@ -110,8 +103,14 @@ function knownEvidenceIds(settings: MappingSettings): Set<string> {
   const evidence = settings.evidence
   if (Array.isArray(evidence)) {
     for (const entry of evidence) {
-      if (isRecord(entry) && typeof entry.id === 'string') known.add(entry.id)
-      else if (typeof entry === 'string') known.add(entry)
+      if (isRecord(entry)) {
+        if (typeof entry.id !== 'string') fail('invalid-profile', 'evidence entry must have a string id')
+        known.add(entry.id)
+      } else if (typeof entry === 'string') {
+        known.add(entry)
+      } else {
+        fail('invalid-profile', 'evidence entry must be a string or an object with id')
+      }
     }
   } else if (isRecord(evidence)) {
     for (const id of Object.keys(evidence)) known.add(id)
@@ -134,10 +133,11 @@ function resumeEvidence(settings: MappingSettings): Map<string, string[]> {
 
 function held(skill: string, missing: string[]): MapProfilesResult {
   const uniqueMissing = [...new Set(missing)]
+  const suffix = uniqueMissing.length ? `: ${uniqueMissing.join(', ')}` : ''
   return {
     status: 'held',
     code: 'unknown-reference',
-    message: `Unknown reference for skill ${skill}: ${uniqueMissing.join(', ')}`,
+    message: `Unknown reference for skill ${skill}${suffix}`,
     skill,
     missing: uniqueMissing,
   }

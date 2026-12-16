@@ -30,8 +30,8 @@ Originals are never copied out; output carries IDs only.
 - `skills` is a list (Profile shape) or a YAML map `name -> switch/entry`.
   `enabled` is a boolean switch (string switches `true/false/on/off/yes/no`
   are also accepted); a missing switch means enabled.
-- Alternatives come from `resume-ids`, then `resumes`, then legacy
-  `resume-id`/`resume`, concatenated in that order and preserved exactly.
+- Alternatives come from `resume-ids`, then legacy `resume-id`, concatenated
+  in that order and preserved exactly.
 - Known evidence comes from `evidence` (array of `{id}` or id strings, or
   an id-keyed object) and top-level `evidence-ids`.
 - Malformed structure throws an `Error` with `code: 'invalid-profile'`

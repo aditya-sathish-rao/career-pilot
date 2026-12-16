@@ -232,18 +232,30 @@ export function extractRequirements(input: unknown): ExtractResult {
 
     const reqInline = REQUIRED_INLINE.exec(signalText)
     const prefInline = PREFERRED_INLINE.exec(signalText)
+    const inlineClause = (): {text: string, charStart: number} => {
+      const colon = trimmed.indexOf(':')
+      const after = trimmed.slice(colon + 1)
+      const text = after.trim()
+      const leading = after.length - after.trimStart().length
+      return {
+        text,
+        charStart: lineStart + bodyStartInLine + lead + colon + 1 + leading
+      }
+    }
     if (reqInline) {
       required = true
       mode = true
-      clause = trimmed.slice(trimmed.indexOf(':') + 1).trim()
+      const inline = inlineClause()
+      clause = inline.text
       if (clause.length === 0) continue
-      clauseCharStart = lineStart + bodyStartInLine + line.slice(bodyStartInLine).indexOf(clause)
+      clauseCharStart = inline.charStart
     } else if (prefInline) {
       required = false
       mode = false
-      clause = trimmed.slice(trimmed.indexOf(':') + 1).trim()
+      const inline = inlineClause()
+      clause = inline.text
       if (clause.length === 0) continue
-      clauseCharStart = lineStart + bodyStartInLine + line.slice(bodyStartInLine).indexOf(clause)
+      clauseCharStart = inline.charStart
     }
 
     const hasRequiredSignal = REQUIRED_SIGNAL.test(signalText)

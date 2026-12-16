@@ -132,6 +132,21 @@ test('C3: clause with conflicting signals returns held', () => {
   assert.equal(result.code, 'ambiguous-requirement')
 })
 
+test('offsets: inline clause duplicating marker text reports the clause range, not the marker', () => {
+  const text = 'Must have: Must\nPreferred: have\n- Bonus: Bonus'
+  const result = extractRequirements(text)
+  assert.equal(result.status, 'ready')
+  assertExactOffsets(text, result)
+  assert.deepEqual(
+    result.requirements.map(r => [r.text, r.required, r['source-range']]),
+    [
+      ['Must', true, {start: 11, end: 15}],
+      ['have', false, {start: 27, end: 31}],
+      ['Bonus', false, {start: 41, end: 46}]
+    ]
+  )
+})
+
 test('offsets: multibyte characters are measured in UTF-8 bytes, not UTF-16 units', () => {
   const text = 'Must have: café experience\nPreferred: Go experience'
   const result = extractRequirements(text)

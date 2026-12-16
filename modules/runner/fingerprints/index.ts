@@ -39,10 +39,17 @@ const fail = (): never => {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  if (Object.prototype.toString.call(value) !== '[object Object]') return false
   const prototype = Object.getPrototypeOf(value)
   if (prototype !== Object.prototype && prototype !== null) return false
-  if (Object.getOwnPropertySymbols(value).length !== 0) return false
-  return Object.getOwnPropertyNames(value).length === Object.keys(value).length
+  const descriptors = Object.getOwnPropertyDescriptors(value)
+  for (const key of Reflect.ownKeys(descriptors)) {
+    const descriptor = descriptors[key]
+    if (typeof key === 'symbol') return false
+    if (descriptor.get !== undefined || descriptor.set !== undefined) return false
+    if (!descriptor.enumerable) return false
+  }
+  return true
 }
 
 const hasExactKeys = (value: Record<string, unknown>, keys: string[]): boolean => {

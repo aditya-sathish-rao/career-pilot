@@ -1,0 +1,14 @@
+# W4-H public source review · 16 December 2026
+
+Source inspection only. No installs, account tests or headless macOS provider verification. The offline baseline accepts a native snapshot and manual public leads. Hold every live integration pending owner testing.
+
+* [Career-Ops Exa plugin](https://github.com/Codexnever/career-ops-plugin-exa/blob/0ceb6971fedc60c89b23953a1605e020769132be/index.mjs#L132-L202) (MIT). The Node search hook uses ctx.fetch against api.exa.ai/search, defaults to auto, can use lite, logs query text and retries a transient error once. The [engine command](https://github.com/Codexnever/career-ops-plugin-exa/blob/0ceb6971fedc60c89b23953a1605e020769132be/skill.md) with --dry-run avoids pipeline writes but still spends. Normal runs add pipeline rows. Enablement changes plugin config. Do not use its dotenv setup. Output infers company and remote location, drops date and lacks a verified ID, description and open status. Use one injected Lite request per reservation instead. [Pricing](https://exa.ai/pricing) advertises search from $4/1000 requests. No balance assumption, retries, contents upgrades or deep searches.
+* [Agent Reach channels](https://github.com/Panniantong/Agent-Reach/tree/3bf3f00078d32d023b3ee150906e7cd006312e8a/agent_reach/channels) (MIT). The CLI skill describes single-line JSON. web.py searches via hosted Exa MCP and reads known URLs via Jina with Exa fallback. Both unmetered paths unavailable. github.py supports gh subprocess or REST and can read local configuration. Repository search does not prove hiring-thread coverage. Public issue reads unverified under a clean launch. twitter.py and reddit.py expose opencli browser operations, unavailable here. No setup, configure, browser, auth or cache writes authorized. Use manual links or metered domain searches for GitHub and indexed posts. Never assume a post date or employer identity.
+* [Career-Ops](https://github.com/career-ops-hq/career-ops/tree/22a615dd3907d924bbb2995dbe76f64056a73f2e) (MIT). Inspected scan.mjs, providers/{greenhouse,lever,ashby}.mjs, templates/portals.example.yml and validate-portals.mjs. Explicit provider plus careers_url or provider detect(entry) resolves the board. Preview with node scan.mjs --dry-run --json only on reviewed HTTP entries. It still contacts boards. Avoid executable local parsers and browser verification. Normal scans can write pipeline and health state. Validate a staged file with node validate-portals.mjs --file PATH. Installed checkout 51f0708 differs from pin. Do not activate against it without review.
+
+Fictional worker packets
+
+~~~json
+{"query":"rust developer","type":"lite","numResults":5,"includeDomains":["example.invalid"]}
+{"source":"github","source-url":"https://github.com/example/example/issues/1","excerpt":"Hiring a Rust developer","observed-at":"2026-12-16T00:00:00.000Z"}
+~~~

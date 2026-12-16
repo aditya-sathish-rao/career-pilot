@@ -163,6 +163,20 @@ test('publishKit refuses to overwrite an existing artifact with different bytes'
   assert.deepEqual(await readFile(published.path), tampered)
 })
 
+test('claim text rejects C1 controls but allows tab, LF and CR', async () => {
+  const good = async (input) => ({ pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] })
+
+  const c1Draft = { ...draft, resume: [{ text: 'C1 \u0080 control', 'evidence-ids': ['e1'] }] }
+  const c1Result = await renderKit(c1Draft, good)
+  assert.deepEqual([c1Result.status, c1Result.code], ['held', 'invalid-draft'])
+
+  for (const whitespace of ['\t', '\n', '\r']) {
+    const wsDraft = { ...draft, resume: [{ text: `allowed${whitespace}whitespace`, 'evidence-ids': ['e1'] }] }
+    const wsResult = await renderKit(wsDraft, good)
+    assert.equal(wsResult.status, 'ready', `whitespace U+${whitespace.codePointAt(0).toString(16).toUpperCase()} should be allowed`)
+  }
+})
+
 test('invalid draft, renderer failure and invalid renderer output all hold without a kit', async () => {
   const good = async (input) => ({ pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] })
 

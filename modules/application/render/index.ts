@@ -91,7 +91,7 @@ function normalizeText(text: string): string {
 function parseClaim(raw: unknown): Claim | null {
   if (!isRecord(raw)) return null
   if (typeof raw.text !== 'string' || !raw.text.trim()) return null
-  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(raw.text)) return null
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/.test(raw.text)) return null
   const idsRaw = raw['evidence-ids']
   if (idsRaw === undefined) return { text: raw.text, 'evidence-ids': [] }
   if (!Array.isArray(idsRaw) || idsRaw.some(id => typeof id !== 'string' || !id)) return null

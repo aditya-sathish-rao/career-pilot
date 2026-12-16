@@ -36,7 +36,7 @@ composition belong to the pipeline (W5-I / W5-V), not this module.
 
 `"evidence-ids"` may be omitted (treated as `[]`) but when present every
 entry must be a non-empty string. Claim text must be non-blank and free of
-control characters. At least one resume or letter claim is required.
+control characters except ordinary whitespace (tab, line feed and carriage return). At least one resume or letter claim is required.
 
 `renderer(draft)` is always injected and receives a deep clone, so it
 cannot mutate the kit. It returns:

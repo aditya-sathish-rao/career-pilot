@@ -251,6 +251,7 @@ export function artifactPath(root: string, jobId: string, pdfSha256: string): st
 // mutating it.
 export async function publishKit(ready: RenderResult, artifactsRoot: string): Promise<PublishResult> {
   if (!isRecord(ready) || ready.status !== 'ready') fail('not-ready')
+  if (typeof artifactsRoot !== 'string' || !isAbsolute(artifactsRoot)) fail('invalid-artifacts-root')
   const { kit, pdfBytes } = ready as RenderReady
   if (!isRecord(kit) || typeof kit['job-id'] !== 'string' || !kit['job-id']) fail('invalid-kit')
   if (!(pdfBytes instanceof Uint8Array) || pdfBytes.byteLength === 0) fail('invalid-kit')
@@ -285,7 +286,7 @@ export async function publishKit(ready: RenderResult, artifactsRoot: string): Pr
     return { path, 'job-id': kit['job-id'], 'pdf-sha256': pdfSha256 }
   } catch (error) {
     if (error instanceof RenderError) throw error
-    fail((error as { code?: string }).code === 'EEXIST' ? 'artifact-conflict' : 'artifact-persist-failed')
+    fail('artifact-persist-failed')
   } finally {
     if (temp !== undefined) await unlink(temp).catch(() => {})
   }

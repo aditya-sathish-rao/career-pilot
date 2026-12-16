@@ -150,6 +150,22 @@ test('C3 publishKit persists privately and replay does not rewrite', async (t) =
   assert.equal((await stat(published.path)).mtimeMs, before.mtimeMs)
 })
 
+test('publishKit rejects a relative artifactsRoot', async () => {
+  const renderer = async (input) => ({ pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] })
+  const ready = await renderKit(draft, renderer)
+  await assert.rejects(() => publishKit(ready, 'relative/root'), /invalid-artifacts-root/)
+})
+
+test('publishKit maps filesystem EEXIST to artifact-persist-failed', async (t) => {
+  const root = await tempRoot(t)
+  const renderer = async (input) => ({ pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] })
+  const ready = await renderKit(draft, renderer)
+  const jobKey = createHash('sha256').update('job:synthetic-1', 'utf8').digest('hex')
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(join(root, jobKey), 'blocking file')
+  await assert.rejects(() => publishKit(ready, root), /artifact-persist-failed/)
+})
+
 test('publishKit refuses to overwrite an existing artifact with different bytes', async (t) => {
   const root = await tempRoot(t)
   const renderer = async (input) => ({ pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] })

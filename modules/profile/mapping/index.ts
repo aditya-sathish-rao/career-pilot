@@ -117,9 +117,6 @@ function knownEvidenceIds(settings: MappingSettings): Set<string> {
   } else if (evidence !== undefined) {
     fail('invalid-profile', 'evidence must be an array or object')
   }
-  if (settings['evidence-ids'] != null) {
-    for (const id of stringArray(settings['evidence-ids'], 'evidence-ids')) known.add(id)
-  }
   return known
 }
 

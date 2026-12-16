@@ -33,7 +33,7 @@ Originals are never copied out; output carries IDs only.
 - Alternatives come from `resume-ids`, then legacy `resume-id`, concatenated
   in that order and preserved exactly.
 - Known evidence comes from `evidence` (array of `{id}` or id strings, or
-  an id-keyed object) and top-level `evidence-ids`.
+  an id-keyed object).
 - Malformed structure throws an `Error` with `code: 'invalid-profile'`
   (same convention as `modules/profile`).
 

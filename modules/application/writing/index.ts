@@ -41,11 +41,12 @@ function parseRequirements(input: unknown): Requirement[] {
   const out: Requirement[] = []
   for (const item of input) {
     if (!isRecord(item)) fail('invalid-requirements')
-    if (typeof item.id !== 'string' || item.id.trim().length === 0 || seen.has(item.id)) fail('invalid-requirements')
+    const id = typeof item.id === 'string' ? item.id.trim() : ''
+    if (id.length === 0 || seen.has(id)) fail('invalid-requirements')
     if (typeof item.text !== 'string' || item.text.trim().length === 0) fail('invalid-requirements')
     if (typeof item.required !== 'boolean') fail('invalid-requirements')
-    seen.add(item.id)
-    out.push({ id: item.id, text: item.text, required: item.required })
+    seen.add(id)
+    out.push({ id, text: item.text, required: item.required })
   }
   return out
 }
@@ -56,11 +57,12 @@ function parseEvidence(input: unknown): Evidence[] {
   const out: Evidence[] = []
   for (const item of input) {
     if (!isRecord(item)) fail('invalid-evidence')
-    if (typeof item.id !== 'string' || item.id.trim().length === 0 || seen.has(item.id)) fail('invalid-evidence')
+    const id = typeof item.id === 'string' ? item.id.trim() : ''
+    if (id.length === 0 || seen.has(id)) fail('invalid-evidence')
     if (typeof item.text !== 'string' || item.text.trim().length === 0) fail('invalid-evidence')
     if (typeof item.level !== 'string' || !LEVELS.has(item.level)) fail('invalid-evidence')
-    seen.add(item.id)
-    out.push({ id: item.id, text: item.text, level: item.level as Evidence['level'] })
+    seen.add(id)
+    out.push({ id, text: item.text, level: item.level as Evidence['level'] })
   }
   return out
 }
@@ -70,11 +72,14 @@ function parseTemplate(input: unknown): ResumeTemplate {
   const sections = input.sections
   if (!Array.isArray(sections) || sections.length === 0) fail('invalid-resume-template')
   const seen = new Set<string>()
-  for (const section of sections) {
-    if (typeof section !== 'string' || section.trim().length === 0 || seen.has(section)) fail('invalid-resume-template')
+  const out: string[] = []
+  for (const raw of sections) {
+    const section = typeof raw === 'string' ? raw.trim() : ''
+    if (section.length === 0 || seen.has(section)) fail('invalid-resume-template')
     seen.add(section)
+    out.push(section)
   }
-  return { sections: [...sections] }
+  return { sections: out }
 }
 
 function issue(section: string | null, index: number | null, code: string): DraftIssue {
@@ -101,8 +106,10 @@ function checkClaim(raw: unknown, section: string, index: number, evidenceIds: S
     return null
   }
   const seen = new Set<string>()
-  for (const id of ids) {
-    if (typeof id !== 'string' || id.trim().length === 0) {
+  const normalizedIds: string[] = []
+  for (const rawId of ids) {
+    const id = typeof rawId === 'string' ? rawId.trim() : ''
+    if (id.length === 0) {
       issues.push(issue(section, index, 'missing-evidence-ids'))
       return null
     }
@@ -115,8 +122,9 @@ function checkClaim(raw: unknown, section: string, index: number, evidenceIds: S
       issues.push(issue(section, index, 'unknown-evidence-id'))
       return null
     }
+    normalizedIds.push(id)
   }
-  return { text: raw.text.trim(), 'evidence-ids': [...ids] }
+  return { text: raw.text.trim(), 'evidence-ids': normalizedIds }
 }
 
 // Structural/linkage check of a candidate draft. Returns issues; empty means ready-eligible.
@@ -145,25 +153,26 @@ function validateDraft(raw: unknown, evidenceIds: Set<string>, templateSections:
       issues.push(issue(typeof entry.id === 'string' ? entry.id : null, null, 'section-mismatch'))
       continue
     }
-    if (byId.has(entry.id)) {
-      issues.push(issue(entry.id, null, 'section-mismatch'))
+    const id = entry.id.trim()
+    if (id.length === 0 || byId.has(id)) {
+      issues.push(issue(id, null, 'section-mismatch'))
       continue
     }
     if (!Array.isArray(entry.claims)) {
-      issues.push(issue(entry.id, null, 'section-mismatch'))
-      byId.set(entry.id, { claims: [] })
+      issues.push(issue(id, null, 'section-mismatch'))
+      byId.set(id, { claims: [] })
       continue
     }
-    if (entry.claims.length === 0) issues.push(issue(entry.id, null, 'empty-section'))
+    if (entry.claims.length === 0) issues.push(issue(id, null, 'empty-section'))
     const claims: Claim[] = []
     entry.claims.forEach((claim, index) => {
-      const checked = checkClaim(claim, entry.id, index, evidenceIds, issues)
+      const checked = checkClaim(claim, id, index, evidenceIds, issues)
       // Keep a placeholder at the same index for claim-level failures so a
       // later revision can splice that slot. Placeholders never reach ready:
       // issues non-empty blocks the ready return.
       claims.push(checked ?? placeholderClaim(claim))
     })
-    byId.set(entry.id, { claims })
+    byId.set(id, { claims })
   }
   for (const section of templateSections) {
     if (!byId.has(section)) issues.push(issue(section, null, 'section-mismatch'))
@@ -270,13 +279,14 @@ function applyRevisions(base: Draft, raw: unknown, failed: DraftIssue[], evidenc
       issues.push(issue(null, null, 'invalid-revision'))
       continue
     }
-    const key = `${String(entry.section)}:${String(entry.index)}`
-    if (!failedKeys.has(key) || seen.has(key)) {
+    const section = typeof entry.section === 'string' ? entry.section.trim() : ''
+    const key = `${section}:${String(entry.index)}`
+    if (section.length === 0 || !failedKeys.has(key) || seen.has(key)) {
       issues.push(issue(typeof entry.section === 'string' ? entry.section : null, typeof entry.index === 'number' ? entry.index : null, 'invalid-revision'))
       continue
     }
     seen.add(key)
-    const checked = checkClaim(entry.claim, String(entry.section), Number(entry.index), evidenceIds, issues)
+    const checked = checkClaim(entry.claim, section, Number(entry.index), evidenceIds, issues)
     if (checked) replacements.set(key, checked)
   }
   if (issues.length > 0 || seen.size !== failed.length) {

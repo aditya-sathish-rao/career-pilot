@@ -136,12 +136,15 @@ node modules/history/owner-cli.ts approve \
   --root /absolute/private/history-root \
   --artifacts-root /absolute/private/artifacts-root \
   --job-id demo:1 \
+  --digest <digest-the-owner-reviewed> \
   --reason-file /absolute/private/reason.txt
 ```
 
 Commands: `approve`, `reject`, `request-changes`, `confirm-applied` and `reopen`.
-`approve` and `confirm-applied` require `--artifacts-root`; their digest is recomputed from
-the current artifacts on disk. The CLI does not accept `--fresh-digest` or `--actor` and
+`approve` requires both `--artifacts-root` and `--digest`; `confirm-applied` requires
+`--artifacts-root`. The owner-provided digest is compared to the current history version
+under the decision lock, and the artifact digest is recomputed from the current artifacts on
+disk; any mismatch fails closed. The CLI does not accept `--fresh-digest` or `--actor` and
 refuses to run without a TTY. After parsing, it requires typing `yes` at the prompt.
 
 Reviewer comments are read from an optional `--reason-file`, stored only in the private history
@@ -161,8 +164,8 @@ npm test
 
 Covered behavior: configured and fail-closed ports, restart durability, exact duplicates, stale
 from-state, all forbidden transitions, actor and owner-source forgery, pending-owner manual
-review and notices, approval digest recomputation from current artifacts, changed PDF and
-JSON invalidation, applied terminal behavior, corrupt history, in-process and cross-process
-concurrent writers, lock timeout, malformed boundary inputs, interactive CLI refusal, CLI
-decisions, pending-owner CLI decisions, rejection of caller-supplied digest flags and private
-comments.
+review and notices, approval digest recomputation from current artifacts, owner-stated digest
+boundary validation, changed PDF and JSON invalidation, applied terminal behavior, corrupt
+history, in-process and cross-process concurrent writers, lock timeout, malformed boundary
+inputs, interactive CLI refusal, CLI decisions, pending-owner CLI decisions, rejection of
+caller-supplied digest flags and private comments.

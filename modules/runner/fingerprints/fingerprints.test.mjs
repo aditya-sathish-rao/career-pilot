@@ -26,12 +26,12 @@ const baseInputs = () => ({
   },
 })
 
-const throwsFingerprintError = fn => {
+const throwsFingerprintError = (fn, name) => {
   assert.throws(fn, error => {
-    assert.ok(error instanceof FingerprintError, 'expected a FingerprintError')
-    assert.equal(error.code, 'invalid-fingerprint-inputs')
+    assert.ok(error instanceof FingerprintError, name)
+    assert.equal(error.code, 'invalid-fingerprint-inputs', name)
     return true
-  })
+  }, name)
 }
 
 test('C1 fingerprint is a deterministic 64-hex digest stable on replay and key reorder', () => {
@@ -87,18 +87,12 @@ test('C3 unrelated edits preserve approval', () => {
     ...baseInputs().facts,
     { id: 'fact-python', level: 'learning', text: 'Studied Python for one weekend.' },
   ]
-  const unselected = { 'daily-limit': 5, 'notify-owner': false }
 
   // Editing a fact this job does not consume: the selection is unchanged.
   const editedUnrelated = profile.map(fact =>
     fact.id === 'fact-python' ? { ...fact, text: 'Studied Python for a month.' } : fact)
   const consumedAfter = editedUnrelated.filter(fact => fact.id !== 'fact-python')
   assert.equal(fingerprintInputs({ ...baseInputs(), facts: consumedAfter }), original)
-
-  // Editing a preference that is not selected for this job: settings unchanged.
-  const editedUnselected = { ...unselected, 'daily-limit': 15 }
-  assert.notDeepEqual(editedUnselected, unselected)
-  assert.equal(fingerprintInputs(baseInputs()), original)
 })
 
 test('approvalInvalidated is false for identical fingerprints', () => {
@@ -122,16 +116,24 @@ test('invalid inputs fail closed with a stable code', () => {
     ['undefined setting', () => fingerprintInputs({ ...baseInputs(), settings: { limit: undefined } })],
     ['function setting', () => fingerprintInputs({ ...baseInputs(), settings: { limit: () => 1 } })],
     ['circular setting', () => fingerprintInputs({ ...baseInputs(), settings: circular })],
+    ['non-plain fact with Date value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-dated', certified: new Date('2024-01-01') }] })],
+    ['non-plain fact with Map value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-mapped', tags: new Map([['a', 'b']]) }] })],
+    ['non-plain fact with Set value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-set', tags: new Set(['a']) }] })],
+    ['non-plain fact with Uint8Array value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-buffer', bytes: new Uint8Array(1) }] })],
+    ['non-plain fact with boxed primitive value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-boxed', count: new Number(1) }] })],
+    ['non-plain fact with symbol key', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-symbol', [Symbol('x')]: 1 }] })],
+    ['non-plain fact with non-enumerable key', () => {
+      const fact = { id: 'fact-hidden', text: 'visible' }
+      Object.defineProperty(fact, 'hidden', { value: 1, enumerable: false })
+      return fingerprintInputs({ ...baseInputs(), facts: [fact] })
+    }],
+    ['non-plain opening with Date value', () => fingerprintInputs({ ...baseInputs(), opening: { ...baseInputs().opening, posted: new Date() } })],
     ['malformed previous fingerprint', () => approvalInvalidated('not-a-digest', digest)],
     ['malformed next fingerprint', () => approvalInvalidated(digest, 'ABC')],
     ['non-string fingerprint', () => approvalInvalidated(digest, null)],
   ]
   for (const [name, run] of cases) {
-    assert.throws(run, error => {
-      assert.ok(error instanceof FingerprintError, name)
-      assert.equal(error.code, 'invalid-fingerprint-inputs', name)
-      return true
-    }, name)
+    throwsFingerprintError(run, name)
   }
 })
 

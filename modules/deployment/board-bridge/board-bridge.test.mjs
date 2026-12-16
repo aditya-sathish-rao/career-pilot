@@ -133,6 +133,27 @@ test('untrusted rows are validated at the boundary; malformed rows are dropped, 
   assert.equal(out.results[0]['dropped-rows'], 5)
 })
 
+test('url alias fallback skips invalid candidates and uses the first valid url', async () => {
+  const out = await readBoards({
+    boards: [boards[0]], clock,
+    readers: readers({
+      g: async () => [{
+        id: 'url-alias:1',
+        company: 'Example',
+        title: 'Developer',
+        url: '   ',
+        hostedUrl: 'https://hosted.example.test/1',
+        description: 'Build things.',
+      }],
+      l: async () => [],
+      a: async () => [],
+    }),
+  })
+  assert.equal(out.results[0].status, 'ok')
+  assert.deepEqual(out.jobs.map(j => j.id), ['url-alias:1'])
+  assert.equal(out.jobs[0].url, 'https://hosted.example.test/1')
+})
+
 test('missing reader and unsupported provider are per-board errors, not throws', async () => {
   const out = await readBoards({
     boards: [...boards, {provider: 'indeed', board: 'x', company: 'X'}], clock,

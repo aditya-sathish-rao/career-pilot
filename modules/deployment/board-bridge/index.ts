@@ -112,7 +112,7 @@ function normalizeJob(row: unknown, provider: ProviderId, board: string): Job | 
   const id = text(row.id) || text(row.posting_id) || text(row.postingId)
   const company = text(row.company) || text(row.employer)
   const title = text(row.title) || text(row.name)
-  const url = jobUrl(row.url || row.jobUrl || row.hostedUrl || row.absolute_url || row.link)
+  const url = jobUrl(row.url) || jobUrl(row.jobUrl) || jobUrl(row.hostedUrl) || jobUrl(row.absolute_url) || jobUrl(row.link)
   const description = text(row.description) || text(row.descriptionPlain) || text(row.content) || text(row.text)
   if (!id || !company || !title || !url || !description) return null
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(id)) return null

@@ -56,31 +56,28 @@ test('C1: preview shows changes, facts, gaps, answers and actual PDF reference',
 })
 
 test('C2: listing markup is escaped, never live markup or split columns', () => {
-  const payloads = [
-    '<script>alert(1)</script>',
-    '"><img src=x onerror=alert(1)>',
-    'a|b|c',
-    'line one\nline two',
-    '&amp; already escaped',
-    '`code` *star* [link](https://example.com)',
-    "'single' \"double\" quotes"
+  const cases = [
+    {raw: '<script>alert(1)</script>', escaped: '&lt;script&gt;alert(1)&lt;/script&gt;'},
+    {raw: '"><img src=x onerror=alert(1)>', escaped: '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;'},
+    {raw: 'a|b|c', escaped: 'a&#124;b&#124;c'},
+    {raw: 'line one\nline two', escaped: 'line one&#10;line two'},
+    {raw: '&amp; already escaped', escaped: '&amp;amp; already escaped'},
+    {raw: '`code` *star* [link](https://example.com)', escaped: '`code` *star* [link](https://example.com)'},
+    {raw: "'single' \"double\" quotes", escaped: '&#39;single&#39; &quot;double&quot; quotes'}
   ]
-  for (const payload of payloads) {
+  for (const {raw, escaped} of cases) {
     const kit = makeKit({
-      'changes': [{'id': 'c', 'field': 'f', 'before': payload, 'after': payload}],
-      'facts': [{'id': 'f', 'text': payload}],
-      'gaps': [payload],
-      'answers': [{'field': 'q', 'value': payload}]
+      'changes': [{'id': 'c', 'field': 'f', 'before': raw, 'after': raw}],
+      'facts': [{'id': 'f', 'text': raw}],
+      'gaps': [raw],
+      'answers': [{'field': 'q', 'value': raw}]
     })
     const view = showKit(kit, current())
-    assert.ok(!view.html.includes('<script'), `raw markup leaked: ${payload}`)
-    assert.ok(!view.html.includes('<img'), `raw markup leaked: ${payload}`)
-    assert.ok(!view.html.includes('a|b|c'), 'pipe should not appear raw in listing output')
-    assert.ok(!view.html.includes('line one\nline two'), 'raw newline should not split listing rows')
+    assert.ok(view.html.includes(escaped), `escaped form should appear for: ${raw}`)
+    assert.ok(!view.html.includes('<script'), `raw markup leaked: ${raw}`)
+    assert.ok(!view.html.includes('<img'), `raw markup leaked: ${raw}`)
     assert.ok(!view.html.includes('<a href="https://example.com"'), 'markdown link should not become live markup')
   }
-  const amp = showKit(makeKit({'gaps': ['&amp; already escaped']}), current())
-  assert.ok(amp.html.includes('&amp;amp; already'), 'ampersand should be escaped, not passed through')
 })
 
 test('C2: unsafe PDF reference scheme renders as text, never as href', () => {

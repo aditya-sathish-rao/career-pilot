@@ -92,9 +92,9 @@ through `kit['pdf-sha256']`.
 4. Persist `found`, match, persist `skip`/`hold`/`selected`. Finish the match before drafting.
 5. Draft, read the rendered PDF, validate completeness (known cited evidence, job id, no
    unanswered required question, at least one resume claim) and the deterministic grounding
-   floor shared with drafting and review (every numeric value and the claimed employment level
-   must be supported by the cited evidence, and every non-stopword token must appear in the
-   cited evidence, so invented tools or changed metrics are held), persist immutable artifacts,
+   floor (every numeric value and the claimed employment level must be supported by the cited
+   evidence, and every non-stopword token must appear in the cited evidence, so invented tools
+   or changed metrics are held), persist immutable artifacts,
    then record `drafted`. Incomplete or unsupported kits are held; stored wording is
    rechecked on resume before queueing or judging. A question is
    required unless it is marked `optional` without a `not optional` marker.

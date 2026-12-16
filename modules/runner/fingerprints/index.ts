@@ -67,7 +67,13 @@ const assertJsonValue = (value: unknown, seen: Set<object>): void => {
     return
   }
   if (Array.isArray(value)) {
-    if (Object.keys(value).length !== value.length) fail()
+    if (Object.getOwnPropertySymbols(value).length !== 0) fail()
+    if (Object.getOwnPropertyNames(value).length !== value.length + 1) fail()
+    for (let index = 0; index < value.length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, index)
+      if (descriptor === undefined || descriptor.enumerable !== true) fail()
+      if (descriptor.get !== undefined || descriptor.set !== undefined) fail()
+    }
     if (seen.has(value)) fail()
     seen.add(value)
     for (const item of value) assertJsonValue(item, seen)

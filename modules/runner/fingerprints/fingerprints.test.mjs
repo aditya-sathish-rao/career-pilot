@@ -118,6 +118,18 @@ test('invalid inputs fail closed with a stable code', () => {
     ['circular setting', () => fingerprintInputs({ ...baseInputs(), settings: circular })],
     ['sparse facts array', () => fingerprintInputs({ facts: [{ id: 'a' }, , { id: 'b' }], settings: {}, opening: { id: 'x' } })],
     ['array with own non-index property', () => fingerprintInputs({ ...baseInputs(), settings: { tags: Object.assign([1], { foo: 2 }) } })],
+    ['array with non-enumerable property', () => fingerprintInputs({ ...baseInputs(), settings: { tags: Object.defineProperty([1], 'hidden', { value: 2, enumerable: false }) } })],
+    ['array with symbol property', () => fingerprintInputs({ ...baseInputs(), settings: { tags: Object.assign([1], { [Symbol('x')]: 2 }) } })],
+    ['array with non-enumerable index', () => {
+      const tags = [1]
+      Object.defineProperty(tags, '0', { value: 1, enumerable: false })
+      return fingerprintInputs({ ...baseInputs(), settings: { tags } })
+    }],
+    ['array with accessor index', () => {
+      const tags = []
+      Object.defineProperty(tags, '0', { get: () => 1, enumerable: true })
+      return fingerprintInputs({ ...baseInputs(), settings: { tags } })
+    }],
     ['non-plain fact with Date value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-dated', certified: new Date('2024-01-01') }] })],
     ['non-plain fact with Map value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-mapped', tags: new Map([['a', 'b']]) }] })],
     ['non-plain fact with Set value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-set', tags: new Set(['a']) }] })],

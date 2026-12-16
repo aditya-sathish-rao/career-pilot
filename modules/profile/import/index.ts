@@ -156,11 +156,12 @@ export function verifyFact(facts: Fact[], factId: string): Fact[] {
 
 /**
  * Re-derive facts for one source and retain prior verification only
- * where the stored excerpt still equals the source slice at the key
- * `hash(source digest, start, end)`. Editing the source changes its
- * digest, so its spans get fresh IDs and verified facts are returned
- * as proposed (listed in `invalidated`). Facts from other sources are
- * carried through untouched.
+ * where the stored excerpt still equals the source slice at the
+ * fact's ID. Editing the source changes its digest, so its spans get
+ * fresh IDs and verified facts are returned as proposed (listed in
+ * `invalidated`). The source's facts are replaced in place; facts
+ * from other sources keep their order and are carried through
+ * untouched.
  */
 export function reconcileSource(facts: Fact[], source: ImportSource): ReconciledSource {
   if (!Array.isArray(facts)) fail('invalid-facts', 'facts must be an array')

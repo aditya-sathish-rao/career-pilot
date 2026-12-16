@@ -19,10 +19,10 @@ private and pass only the opaque `source-id` onward.
 - `reconcileSource(facts, source)` - re-derives facts for one source
   and returns `{facts, invalidated}`: verification is retained only
   where the stored excerpt still equals the source byte slice at the
-  key `hash(source digest, start, end)`. Editing the source changes
-  its digest, so its spans get fresh IDs and previously verified IDs
-  are returned as proposed and listed in `invalidated`. Facts from
-  other sources pass through untouched.
+  fact's ID. Editing the source changes its digest, so its spans get
+  fresh IDs and previously verified IDs are returned as proposed and
+  listed in `invalidated`. The source's facts are replaced in place,
+  preserving the order of other sources, which pass through untouched.
 - `sourceDigest(text)` - SHA-256 hex of the UTF-8 bytes.
 
 ## Fact shape

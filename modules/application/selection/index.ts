@@ -59,7 +59,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function terms(text: string): Set<string> {
   const found = new Set<string>()
-  for (const token of text.normalize('NFC').toLowerCase().match(/\p{L}[\p{L}\p{M}\d]*(?:\.[\p{L}\d]+)*(?:\+\+|#)?/gu) ?? []) {
+  const normalized = text.normalize('NFC').toLowerCase().replace(/['\u2019]s\b/gu, '')
+  for (const token of normalized.match(/\p{L}[\p{L}\p{M}\d]*(?:\.[\p{L}\d]+)*(?:\+\+|#)?/gu) ?? []) {
     if (!GRAMMAR.has(token)) found.add(token)
   }
   return found

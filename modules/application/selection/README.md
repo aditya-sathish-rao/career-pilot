@@ -35,7 +35,7 @@ requirement with deterministic tie breaks. Pure, offline, no models.
   `experience`, `years`, `professional`). Facts may jointly cover one
   requirement. A requirement with no content terms (pure tenure, e.g.
   "5 years of professional experience") is satisfied by the eligible fact
-  at the required level with the smallest id.
+  at or above the required level, with the smallest id as the tie break.
 - Ranking of supporting facts: most matched terms first, ties broken by
   fact `id` ascending. Output is identical for any input fact order.
 - Validation at the boundary throws a coded error (`invalid-requirement`,

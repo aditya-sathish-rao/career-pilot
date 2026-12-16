@@ -72,6 +72,31 @@ test('professional fact can satisfy a project-level requirement', () => {
   assert.equal(result.decision, 'ready')
 })
 
+test('professional fact satisfies a project-level term-free requirement', () => {
+  const tenure = req({text: '2 years of professional experience', level: 'project'})
+  const result = selectFacts([tenure], profile([fact({category: 'professional', excerpt: 'Rust engineer'})]))
+  assert.equal(result.decision, 'ready')
+  assert.deepEqual(result.selections, [{'requirement-id': 'req-1', 'fact-ids': ['fact-1']}])
+})
+
+test('possessive apostrophes do not create a stray required term', () => {
+  const requirement = req({text: "Bachelor's degree in Computer Science", level: 'learning'})
+  const result = selectFacts([requirement], profile([
+    fact({category: 'learning', excerpt: 'Bachelor of Science degree in Computer Science'})
+  ]))
+  assert.equal(result.decision, 'ready')
+  assert.deepEqual(result.selections, [{'requirement-id': 'req-1', 'fact-ids': ['fact-1']}])
+})
+
+test('curly possessive apostrophes do not create a stray required term', () => {
+  const requirement = req({text: 'Bachelor\u2019s degree', level: 'learning'})
+  const result = selectFacts([requirement], profile([
+    fact({category: 'learning', excerpt: 'Bachelor degree'})
+  ]))
+  assert.equal(result.decision, 'ready')
+  assert.deepEqual(result.selections, [{'requirement-id': 'req-1', 'fact-ids': ['fact-1']}])
+})
+
 // C3: every requirement returned; optional gap does not hold; joint coverage
 test('returns a selection for every requirement and holds only on mandatory gaps', () => {
   const result = selectFacts([

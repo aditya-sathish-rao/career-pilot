@@ -1,5 +1,7 @@
 # Parallel build
 
+Use the [desktop wave plan](waves/README.md) for new worktree assignments. The clone workflow below covers the original lettered tasks.
+
 One coordinator owns shared files, version pins, dependency manifests and merges. Assign a distinct clone per agent. Never let simultaneous agents switch branches in one checkout.
 
 ## Dispatch

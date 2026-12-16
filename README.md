@@ -1,5 +1,9 @@
 # Career Pilot
 
+[Seven-wave roadmap](docs/waves/README.md) · [Architecture and pseudocode](docs/waves/architecture.md) · [Parallel tickets](docs/waves/dispatch.md) · [Run desktop review](modules/deployment/desktop/README.md)
+
+Desktop review uses an existing PDF. Per-job tailoring and assisted form filling are planned for Waves 5 and 6. The desktop workflow comes before phone integration.
+
 A personal job search assistant for a headless M2 Pro Mac mini with 16 GB RAM. The offline
 modules for profile compilation, discovery, matching, drafting, approval history, phone
 notification and the Task I runner are implemented. GPT review (task E), live deployment

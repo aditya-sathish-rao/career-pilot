@@ -1,5 +1,7 @@
 # Working agreement
 
+For W1-E through W7-X assignments listed in [dispatch](docs/waves/dispatch.md), use the coordinator-provided isolated Git worktree and run `node docs/waves/brief.mjs W5-C` with your ID. Read the [wave plan](docs/waves/README.md) and [implementation](docs/waves/architecture.md). These replace the legacy clone, brief and task selection steps only. Keep all ownership, coding, testing and safety rules.
+
 [Automic Vault](docs/automic-vault.md) is the only credential source. Use fake transports during development. Never request, inspect or inject live keys into agent tasks.
 
 Use lowercase kebab-case for project names, directories, file stems, skill IDs, npm scripts and project-owned multiword JSON keys. Quote hyphenated TypeScript properties and use bracket access. Use camelCase for executable identifiers and PascalCase for types because hyphens are operators. Preserve AGENTS.md, README.md, SKILL.md, tool-required filenames and upstream API names. Run npm test before handoff.

@@ -119,6 +119,20 @@ function defaultClient(
         reader.releaseLock()
       }
     }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = undefined
+    }
+    if (isRecord(parsed)) {
+      if (typeof parsed.error === 'string' && parsed.error) {
+        return {status: response.status, url: response.url, error: parsed.error}
+      }
+      if (typeof parsed.response === 'string') {
+        return {status: response.status, url: response.url, response: parsed.response}
+      }
+    }
     return {status: response.status, url: response.url, text}
   }).catch((error) => {
     if (error instanceof TypeError && (error.message.includes('unexpected redirect') || error.cause?.message === 'unexpected redirect')) {

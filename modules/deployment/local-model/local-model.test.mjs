@@ -309,6 +309,45 @@ test('default fetch client enforces maxResponseBytes while streaming', async () 
   }
 })
 
+test('default fetch client decodes Ollama response and error envelopes', async () => {
+  const originalFetch = global.fetch
+  const encoder = new TextEncoder()
+  const endpoint = 'http://127.0.0.1:11434/api/generate'
+  const streamOf = (body) => new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(body))
+      controller.close()
+    }
+  })
+  try {
+    global.fetch = () => Promise.resolve({
+      status: 200,
+      url: endpoint,
+      body: streamOf(JSON.stringify({response: 'hello', done: true})),
+    })
+    const {local: ok} = setup(undefined)
+    assert.equal((await ok.generateLocal({prompt: 'hi'})).text, 'hello')
+
+    global.fetch = () => Promise.resolve({
+      status: 200,
+      url: endpoint,
+      body: streamOf(JSON.stringify({error: 'model not loaded'})),
+    })
+    const {local: err} = setup(undefined)
+    assert.equal(await code(err.generateLocal({prompt: 'hi'})), 'local-unavailable')
+
+    global.fetch = () => Promise.resolve({
+      status: 200,
+      url: endpoint,
+      body: streamOf('plain text'),
+    })
+    const {local: plain} = setup(undefined)
+    assert.equal((await plain.generateLocal({prompt: 'hi'})).text, 'plain text')
+  } finally {
+    global.fetch = originalFetch
+  }
+})
+
 test('reused AbortSignal does not accumulate queued abort listeners', async () => {
   const {local} = setup(() => Promise.resolve('ok'))
   const ac = new AbortController()

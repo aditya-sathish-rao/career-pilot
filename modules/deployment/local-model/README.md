@@ -19,7 +19,7 @@ Only loopback endpoints are accepted: `localhost`, `127.0.0.1`, `::1` over
 `http:`/`https:`, without credentials. Defaults: endpoint
 `http://127.0.0.1:11434/api/generate`, 30 s timeout, 256 KiB response cap,
 64 KiB request cap. When no `client` is given, a loopback `fetch` transport is
-used with `redirect: 'error'`; it is never exercised in tests.
+used with `redirect: 'error'`; it is never exercised against a live server.
 
 ## Behavior
 

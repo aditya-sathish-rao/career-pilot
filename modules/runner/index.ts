@@ -496,8 +496,7 @@ const reviewFeedback = (review: unknown): string[] => {
   return items
 }
 
-// Shared deterministic claim guard. Keep identical to modules/drafting/index.ts and modules/review/index.ts; all suites carry the same vectors.
-// The runner enforces this floor before human review in manual mode, where no judge call runs.
+// Shared optional-question guard. Keep identical to modules/review/index.ts.
 function isOptionalQuestion(question: string): boolean {
   // Only an explicit optional marker counts; "not optional" (any case or
   // punctuation) keeps the question mandatory. Keep identical to
@@ -532,11 +531,12 @@ function wordsOf(text: string): Set<string> {
 }
 
 function isSupportedClaim(text: string, cited: Evidence[]): boolean {
-  // Boolean form of the grounding verdict in checkGrounding: every numeric
-  // value must appear in the cited evidence, the claimed employment level
-  // must not exceed the cited evidence level, and every non-stopword token
-  // of the claim must appear in the cited evidence (an invented tool or a
-  // changed metric counts as unsupported wording).
+  // Runner-local lexical claim-support check. Every numeric value must appear
+  // in the cited evidence, the claimed employment level must not exceed the
+  // cited evidence level, and every non-stopword token must appear in the
+  // cited evidence (an invented tool or a changed metric counts as
+  // unsupported wording). The runner enforces this before queueing a judge
+  // call or human review, and again on resume.
   if (!text.trim()) return true
   if (cited.length === 0) return false
   const evidenceText = cited.map(item => item.text).join('\n')

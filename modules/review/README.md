@@ -98,11 +98,10 @@ semantic verification. They compare normalized tokens and listed markers, so
 they do not understand units, magnitude, negation, comparisons, or whether two
 numbers refer to the same metric. Free-form seniority wording outside the listed
 markers (for example "seasoned", "veteran", "owned the roadmap" or "architect")
-remains the remote model's job. The deterministic floor is identical in
-drafting, review and the runner, and any local issue still forces `hold` even when the
-remote model returns a valid `pass` verdict. The runner enforces the same floor through its own
-draft-output validation, so an unsupported claim is held before it can reach human review in
-manual mode, where no judge call runs.
+remains the remote model's job. The numeric and level guards are identical in drafting and review. The runner adds a lexical
+token-support check (every non-stopword claim token must appear in the cited evidence) before
+queueing a judge call or human review, and again on resume, so unsupported wording is held
+before it can reach the owner.
 
 All failures, malformed output and refused or unavailable requests return a
 `hold` review with the caller digest and safe issue strings.

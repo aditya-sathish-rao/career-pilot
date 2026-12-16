@@ -1,7 +1,7 @@
 import type { Claim, Kit } from '../../../contracts/v1.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { chmod, link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 
 // renderKit produces private PDF bytes and extracted text via an injected
 // renderer. Overflow, extraction mismatch or missing glyphs hold: the result
@@ -95,11 +95,7 @@ function parseClaim(raw: unknown): Claim | null {
   const idsRaw = raw['evidence-ids']
   if (idsRaw === undefined) return { text: raw.text, 'evidence-ids': [] }
   if (!Array.isArray(idsRaw) || idsRaw.some(id => typeof id !== 'string' || !id)) return null
-  const ids: string[] = []
-  for (const id of idsRaw as string[]) {
-    if (!ids.includes(id)) ids.push(id)
-  }
-  return { text: raw.text, 'evidence-ids': ids }
+  return { text: raw.text, 'evidence-ids': [...(idsRaw as string[])] }
 }
 
 function parseDraft(raw: unknown): RenderDraft | null {
@@ -251,7 +247,6 @@ export function artifactPath(root: string, jobId: string, pdfSha256: string): st
 // mutating it.
 export async function publishKit(ready: RenderResult, artifactsRoot: string): Promise<PublishResult> {
   if (!isRecord(ready) || ready.status !== 'ready') fail('not-ready')
-  if (typeof artifactsRoot !== 'string' || !isAbsolute(artifactsRoot)) fail('invalid-artifacts-root')
   const { kit, pdfBytes } = ready as RenderReady
   if (!isRecord(kit) || typeof kit['job-id'] !== 'string' || !kit['job-id']) fail('invalid-kit')
   if (!(pdfBytes instanceof Uint8Array) || pdfBytes.byteLength === 0) fail('invalid-kit')
@@ -259,9 +254,8 @@ export async function publishKit(ready: RenderResult, artifactsRoot: string): Pr
   const pdfSha256 = createHash('sha256').update(pdfBytes).digest('hex')
   if (kit['pdf-sha256'] !== pdfSha256) fail('hash-mismatch')
 
-  const jobKey = createHash('sha256').update(kit['job-id'], 'utf8').digest('hex')
-  const path = join(artifactsRoot, jobKey, pdfSha256 + '.pdf')
-  const directory = join(artifactsRoot, jobKey)
+  const path = artifactPath(artifactsRoot, kit['job-id'], pdfSha256)
+  const directory = dirname(path)
   let temp: string | undefined
   try {
     await mkdir(artifactsRoot, { recursive: true, mode: 0o700 })

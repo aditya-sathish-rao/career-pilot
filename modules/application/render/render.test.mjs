@@ -150,6 +150,38 @@ test('C3 publishKit persists privately and replay does not rewrite', async (t) =
   assert.equal((await stat(published.path)).mtimeMs, before.mtimeMs)
 })
 
+test('duplicate evidence-ids are preserved through resume, letter and answers', async () => {
+  const dupDraft = {
+    'job-id': 'job:dups',
+    resume: [{ text: 'Resume claim.', 'evidence-ids': ['e1', 'e1', 'e2'] }],
+    letter: [{ text: 'Letter claim.', 'evidence-ids': ['e3', 'e3'] }],
+    answers: [{ question: 'Why?', answer: { text: 'Answer claim.', 'evidence-ids': ['e4', 'e4'] } }]
+  }
+  let seen
+  const renderer = async (input) => {
+    seen = input
+    return { pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] }
+  }
+  const result = await renderKit(dupDraft, renderer)
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(seen.resume[0]['evidence-ids'], ['e1', 'e1', 'e2'])
+  assert.deepEqual(seen.letter[0]['evidence-ids'], ['e3', 'e3'])
+  assert.deepEqual(seen.answers[0].answer['evidence-ids'], ['e4', 'e4'])
+  assert.deepEqual(result.kit.resume[0]['evidence-ids'], ['e1', 'e1', 'e2'])
+  assert.deepEqual(result.kit.letter[0]['evidence-ids'], ['e3', 'e3'])
+  assert.deepEqual(result.kit.answers[0].answer['evidence-ids'], ['e4', 'e4'])
+})
+
+test('publishKit publishes at the path returned by artifactPath', async (t) => {
+  const root = await tempRoot(t)
+  const renderer = async (input) => ({ pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] })
+  const ready = await renderKit(draft, renderer)
+  const published = await publishKit(ready, root)
+  const expected = artifactPath(root, draft['job-id'], sha(pdfBytes))
+  assert.equal(published.path, expected)
+  assert.deepEqual(await readFile(expected), pdfBytes)
+})
+
 test('publishKit rejects a relative artifactsRoot', async () => {
   const renderer = async (input) => ({ pdfBytes, extractedText: extractedFor(input), overflow: false, missingGlyphs: [] })
   const ready = await renderKit(draft, renderer)

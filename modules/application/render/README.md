@@ -35,7 +35,8 @@ composition belong to the pipeline (W5-I / W5-V), not this module.
 ```
 
 `"evidence-ids"` may be omitted (treated as `[]`) but when present every
-entry must be a non-empty string. Claim text must be non-blank and free of
+entry must be a non-empty string. Repeated `"evidence-ids"` entries are preserved
+as given. Claim text must be non-blank and free of
 control characters except ordinary whitespace (tab, line feed and carriage return). At least one resume or letter claim is required.
 
 `renderer(draft)` is always injected and receives a deep clone, so it
@@ -86,3 +87,6 @@ immutable: replaying identical bytes returns the existing path without
 rewriting it, and different bytes under an existing hash path throw
 `artifact-conflict` and leave the existing file untouched. Rendering
 failures write nothing, so they never mutate existing approved artifacts.
+This module owns private PDF path and persistence for the application
+pipeline; the existing v1 `artifactPath`/`persistArtifact` in
+`modules/drafting` stay unchanged for compatibility.

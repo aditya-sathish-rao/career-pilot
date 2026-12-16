@@ -62,3 +62,17 @@ test('status uses saved confirmations without scanning, sending or opening anyth
   assert.ok(out.some(line=>line.includes('Fiction')))
   assert.equal(seen.length,0)
 })
+test('desktop check accepts a final tab-only line without rewriting preferences',async()=>{
+  const {options,out}=setup()
+  const text='target-roles: [Developer]\r\ndaily-application-limit: 12\r\n\t'
+  writeFileSync(options.prefs,text)
+  await runDesktop({...options,mode:'check'})
+  assert.ok(out.some(line=>line.includes('daily cap 12')))
+  assert.equal(readFileSync(options.prefs,'utf8'),text)
+})
+test('invalid indentation identifies the input and line without repeating private values',async()=>{
+  const {options}=setup()
+  writeFileSync(options.portals,'tracked_companies:\n\t- name: private-example\n')
+  await assert.rejects(runDesktop({...options,mode:'check'}),error=>
+    /portals.yml.*line 2/.test(error.message) && !error.message.includes('private-example'))
+})

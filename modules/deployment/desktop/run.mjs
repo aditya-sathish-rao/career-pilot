@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process'
 import {existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs'
 import {homedir} from 'node:os'
-import {join,resolve} from 'node:path'
+import {basename,join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
 import {createInterface} from 'node:readline/promises'
@@ -11,7 +11,7 @@ import {boards,loadProviders,publicJson,readBoard} from './boards.ts'
 import {daily} from './index.ts'
 
 const clean=value=>String(value).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,' ').trim()
-const yaml=path=>parseYaml(readFileSync(path,'utf8'))
+const yaml=path=>parseYaml(readFileSync(path,'utf8'),basename(path))
 
 function reviewPage(job,checks,digest,resume) {
   const facts=[job.location,job.workplaceType,job.employmentType,

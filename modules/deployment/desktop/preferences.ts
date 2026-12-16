@@ -1,10 +1,38 @@
 import {spawnSync} from 'node:child_process'
 
-export function parseYaml(input:string) {
-  const result=spawnSync('/usr/bin/ruby',['--disable-gems','-ryaml','-rjson','-e',
-    'STDOUT.write(JSON.generate(YAML.safe_load(STDIN.read)))'],
+const yamlReader=String.raw`
+text=STDIN.read
+begin
+  STDOUT.write(JSON.generate(YAML.safe_load(text)))
+rescue Psych::SyntaxError => error
+  if error.problem.to_s.include?('tab')
+    cleaned=text.gsub(/^[ \t]*\t[ \t]*(?=\r?$)/, '')
+    if cleaned!=text
+      text=cleaned
+      retry
+    end
+    line=text.lines.find_index { |s| s.match?(/^ *\t/) }
+    STDERR.write("tab #{line ? line+1 : error.line}")
+  else
+    STDERR.write("syntax #{error.line}")
+  end
+  exit 2
+rescue Psych::Exception
+  exit 3
+end
+`
+
+export function parseYaml(input:string,source='YAML') {
+  const result=spawnSync('/usr/bin/ruby',['--disable-gems','-ryaml','-rjson','-e',yamlReader],
     {input,encoding:'utf8',timeout:5000,maxBuffer:4*1024*1024,env:{LANG:'en_US.UTF-8'}})
-  if (result.status!==0) throw Error('Cannot parse YAML with macOS Ruby. Check indentation and remove custom tags or aliases.')
+  if (result.error || result.signal) throw Error('Could not run the macOS Ruby YAML reader for '+source+'.')
+  if (result.status===2) {
+    const [,kind,line]=/^(tab|syntax) (\d+)$/.exec(result.stderr)??[]
+    const where=line?' near line '+line:''
+    throw Error(source+where+(kind==='tab'?'. Use spaces instead of tabs for indentation.':'. Check YAML indentation and punctuation.'))
+  }
+  if (result.status===3) throw Error(source+' contains an unsupported YAML tag, type or alias.')
+  if (result.status!==0) throw Error('macOS Ruby could not load '+source+'. Check the Ruby YAML and JSON libraries.')
   return JSON.parse(result.stdout)
 }
 

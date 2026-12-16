@@ -1,7 +1,7 @@
 # Application writing (W5-D)
 
-Exports `writeDraft(requirements, evidence, resumeTemplate, model)` and
-`checkDraftClaims(draft, evidence, resumeTemplate)` from `index.ts`.
+Exports `writeDraft(requirements, evidence, resumeTemplate, model)` from
+`index.ts`.
 
 ## Types
 
@@ -40,10 +40,10 @@ Exports `writeDraft(requirements, evidence, resumeTemplate, model)` and
 
 ## Scope limits
 
-`checkDraftClaims` and the internal checks cover structure and evidence-ID
-linkage only. Semantic grounding - changed numbers, units, attribution and
-negation - belongs to W5-G (`checkClaims`); rendering belongs to W5-PDF.
-Requirements, evidence and prior drafts are untrusted data in the prompt.
+Internal checks cover structure and evidence-ID linkage only. Semantic
+grounding - changed numbers, units, attribution and negation - belongs to
+W5-G (`checkClaims`); rendering belongs to W5-PDF. Requirements, evidence
+and prior drafts are untrusted data in the prompt.
 
 ## Tests
 

@@ -127,12 +127,6 @@ function checkClaim(raw: unknown, section: string, index: number, evidenceIds: S
   return { text: raw.text.trim(), 'evidence-ids': normalizedIds }
 }
 
-// Structural/linkage check of a candidate draft. Returns issues; empty means ready-eligible.
-export function checkDraftClaims(draft: unknown, evidence: Evidence[], resumeTemplate: ResumeTemplate): DraftIssue[] {
-  const evidenceIds = new Set(evidence.map(item => item.id))
-  return validateDraft(draft, evidenceIds, resumeTemplate.sections).issues
-}
-
 function validateDraft(raw: unknown, evidenceIds: Set<string>, templateSections: string[]): { draft: Draft | null, issues: DraftIssue[] } {
   const issues: DraftIssue[] = []
   if (!isRecord(raw)) return { draft: null, issues: [issue(null, null, 'invalid-model-output')] }

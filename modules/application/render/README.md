@@ -30,14 +30,16 @@ composition belong to the pipeline (W5-I / W5-V), not this module.
   "job-id": string,
   resume: [{ text, "evidence-ids": string[] }],
   letter: [{ text, "evidence-ids": string[] }],
-  answers: [{ question, answer: Claim | null }]
+  answers?: [{ question, answer: Claim | null }]
 }
 ```
 
 `"evidence-ids"` may be omitted (treated as `[]`) but when present every
-entry must be a non-empty string. Repeated `"evidence-ids"` entries are preserved
-as given. Claim text must be non-blank and free of
-control characters except ordinary whitespace (tab, line feed and carriage return). At least one resume or letter claim is required.
+entry must be a non-empty string. Repeated `"evidence-ids"` entries are
+preserved as given. Claim text must be non-blank and free of control
+characters except ordinary whitespace (tab, line feed and carriage return).
+At least one resume or letter claim is required. `answers` may be omitted
+(treated as `[]`).
 
 `renderer(draft)` is always injected and receives a deep clone, so it
 cannot mutate the kit. It returns:
@@ -78,15 +80,18 @@ A held result carries no kit or bytes, so it can never be published.
 
 ## Publishing
 
-`publishKit` accepts only a ready result whose kit hash equals the SHA-256
-of its bytes. It creates the root and job directories with mode `0700`,
-stages the PDF in a temp file in the destination directory (same volume)
-with mode `0600`, and publishes with an atomic same-volume hard link. The
-destination is
-immutable: replaying identical bytes returns the existing path without
-rewriting it, and different bytes under an existing hash path throw
-`artifact-conflict` and leave the existing file untouched. Rendering
-failures write nothing, so they never mutate existing approved artifacts.
-This module owns private PDF path and persistence for the application
-pipeline; the existing v1 `artifactPath`/`persistArtifact` in
-`modules/drafting` stay unchanged for compatibility.
+`publishKit` accepts only a ready result with a non-empty `job-id`,
+non-empty `%PDF-` bytes, and a kit hash equal to the SHA-256 of those bytes,
+and requires an absolute `artifactsRoot`. It creates the root and job
+directories with mode `0700`, stages the PDF in a temp file in the
+destination directory (same volume) with mode `0600`, and publishes with an
+atomic same-volume hard link. The destination is immutable: replaying
+identical bytes returns the existing path without rewriting it, and
+different bytes under an existing hash path throw `artifact-conflict` and
+leave the existing file untouched. Rendering failures write nothing, so
+they never mutate existing approved artifacts. It throws `RenderError` with
+`not-ready`, `invalid-kit`, `hash-mismatch`, `invalid-artifacts-root`,
+`artifact-conflict` or `artifact-persist-failed` on failure. This module
+owns private PDF path and persistence for the application pipeline; the
+existing v1 `artifactPath`/`persistArtifact` in `modules/drafting` stay
+unchanged for compatibility.

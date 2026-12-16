@@ -67,6 +67,7 @@ const assertJsonValue = (value: unknown, seen: Set<object>): void => {
     return
   }
   if (Array.isArray(value)) {
+    if (Object.keys(value).length !== value.length) fail()
     if (seen.has(value)) fail()
     seen.add(value)
     for (const item of value) assertJsonValue(item, seen)
@@ -98,6 +99,7 @@ const parseOpening = (input: unknown): FingerprintOpening => {
 const parseInputs = (input: unknown): FingerprintInputs => {
   if (!isRecord(input) || !hasExactKeys(input, INPUT_KEYS)) fail()
   if (!Array.isArray(input.facts)) fail()
+  assertJsonValue(input.facts, new Set())
   const facts = input.facts.map(parseFact)
   const ids = new Set<string>()
   for (const fact of facts) {

@@ -116,6 +116,8 @@ test('invalid inputs fail closed with a stable code', () => {
     ['undefined setting', () => fingerprintInputs({ ...baseInputs(), settings: { limit: undefined } })],
     ['function setting', () => fingerprintInputs({ ...baseInputs(), settings: { limit: () => 1 } })],
     ['circular setting', () => fingerprintInputs({ ...baseInputs(), settings: circular })],
+    ['sparse facts array', () => fingerprintInputs({ facts: [{ id: 'a' }, , { id: 'b' }], settings: {}, opening: { id: 'x' } })],
+    ['array with own non-index property', () => fingerprintInputs({ ...baseInputs(), settings: { tags: Object.assign([1], { foo: 2 }) } })],
     ['non-plain fact with Date value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-dated', certified: new Date('2024-01-01') }] })],
     ['non-plain fact with Map value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-mapped', tags: new Map([['a', 'b']]) }] })],
     ['non-plain fact with Set value', () => fingerprintInputs({ ...baseInputs(), facts: [{ id: 'fact-set', tags: new Set(['a']) }] })],

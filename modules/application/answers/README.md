@@ -39,8 +39,10 @@ Stable held codes: `sensitive-field`, `legal-field`,
 
 - A value is emitted only when the field exists, its type matches the
   value's JS type (numbers are never coerced from strings), select/radio
-  values are in the snapshot option set, `owner-decision` is absent or
-  `'approved'`, and a non-empty `source` is present.
+  values are in the snapshot option set (a select/radio field with no
+  options accepts no value), checkbox values are in the option set when
+  options are declared, `owner-decision` is absent or `'approved'`, and a
+  non-empty `source` is present.
 - Sensitive and legal fields are never auto-filled, even with an approved
   response. A classifier match on a required field, or on any field with a
   response, is held; an optional classified field with no response is
@@ -54,9 +56,12 @@ Stable held codes: `sensitive-field`, `legal-field`,
   health condition, criminal, felony, bank account, routing number.
 - Required fields with no approved response are held as
   `unanswered-required-field`; optional unanswered fields are omitted.
-  Empty approved responses therefore yield `held` whenever a required
-  field exists - a snapshot without answers permits at most document
-  review, never form approval.
+  For text and textarea fields an explicitly approved empty or
+  whitespace-only string is emitted when the field is optional, and held
+  as `unanswered-required-field` when the field is required. Empty
+  approved responses therefore yield `held` whenever a required field
+  exists - a snapshot without answers permits at most document review,
+  never form approval.
 - Responses for unknown field IDs are held as `unsupported-field`, never
   silently filled. Unsupported field types are held as
   `unsupported-field-type`.

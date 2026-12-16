@@ -177,3 +177,61 @@ test('unsupported field type is held, unknown snapshot shape throws', () => {
   throwsCode(() => proposeAnswers({ fields: 'nope' }, []), 'invalid-snapshot')
   throwsCode(() => proposeAnswers(snapshot, 'nope'), 'invalid-approved-responses')
 })
+
+test('select/radio field with no options holds any response as invalid-option', () => {
+  const noOptions = {
+    fields: [
+      { id: 'select-x', type: 'select', required: true },
+      { id: 'radio-x', type: 'radio', required: true }
+    ]
+  }
+  const result = proposeAnswers(noOptions, [
+    { 'field-id': 'select-x', value: 'anything', source: 'fact:a', 'owner-decision': 'approved' },
+    { 'field-id': 'radio-x', value: 'anything', source: 'fact:b', 'owner-decision': 'approved' }
+  ])
+  assert.equal(result.status, 'held')
+  assert.ok(result.held.some(h => h['field-id'] === 'select-x' && h.code === 'invalid-option'))
+  assert.ok(result.held.some(h => h['field-id'] === 'radio-x' && h.code === 'invalid-option'))
+  assert.deepEqual(result.answers, [])
+})
+
+test('checkbox with declared options only accepts values in the option set', () => {
+  const result = proposeAnswers({
+    fields: [{ id: 'newsletter', type: 'checkbox', options: ['yes'] }]
+  }, [
+    { 'field-id': 'newsletter', value: true, source: 'fact:newsletter', 'owner-decision': 'approved' }
+  ])
+  assert.equal(result.status, 'held')
+  assert.ok(result.held.some(h => h['field-id'] === 'newsletter' && h.code === 'invalid-option'))
+  assert.deepEqual(result.answers, [])
+
+  const ok = proposeAnswers({
+    fields: [{ id: 'newsletter', type: 'checkbox', options: ['yes'] }]
+  }, [
+    { 'field-id': 'newsletter', value: 'yes', source: 'fact:newsletter', 'owner-decision': 'approved' }
+  ])
+  assert.equal(ok.status, 'ready')
+  assert.deepEqual(ok.answers, [
+    { 'field-id': 'newsletter', value: 'yes', source: 'fact:newsletter', 'owner-decision': 'approved' }
+  ])
+})
+
+test('empty approved string is emitted for optional text/textarea, held for required', () => {
+  const result = proposeAnswers({
+    fields: [
+      { id: 'optional-text', type: 'text', required: false },
+      { id: 'optional-textarea', type: 'textarea', required: false },
+      { id: 'required-text', type: 'text', required: true }
+    ]
+  }, [
+    { 'field-id': 'optional-text', value: '', source: 'fact:empty', 'owner-decision': 'approved' },
+    { 'field-id': 'optional-textarea', value: '   ', source: 'fact:spaces', 'owner-decision': 'approved' },
+    { 'field-id': 'required-text', value: '', source: 'fact:empty', 'owner-decision': 'approved' }
+  ])
+  assert.equal(result.status, 'held')
+  assert.deepEqual(result.answers, [
+    { 'field-id': 'optional-text', value: '', source: 'fact:empty', 'owner-decision': 'approved' },
+    { 'field-id': 'optional-textarea', value: '   ', source: 'fact:spaces', 'owner-decision': 'approved' }
+  ])
+  assert.ok(result.held.some(h => h['field-id'] === 'required-text' && h.code === 'unanswered-required-field'))
+})

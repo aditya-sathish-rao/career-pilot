@@ -202,18 +202,14 @@ export function proposeAnswers(snapshot: unknown, approvedResponses: unknown): A
       continue
     }
     const value = response.value
-    if ((field.type === 'select' || field.type === 'radio') && field.options) {
-      if (typeof value !== 'string' || !field.options.includes(value)) {
+    if (field.type === 'select' || field.type === 'radio') {
+      if (typeof value !== 'string' || !field.options?.includes(value)) {
         heldFields.push(held(field.id, 'invalid-option', `value for ${field.id} is not a snapshot option`))
         continue
       }
     } else if (field.type === 'checkbox' && field.options) {
-      if (typeof value === 'string' && !field.options.includes(value)) {
+      if (typeof value !== 'string' || !field.options.includes(value)) {
         heldFields.push(held(field.id, 'invalid-option', `value for ${field.id} is not a snapshot option`))
-        continue
-      }
-      if (typeof value !== 'boolean' && typeof value !== 'string') {
-        heldFields.push(held(field.id, 'invalid-value', `value for ${field.id} does not match field type`))
         continue
       }
     } else if (field.type === 'number') {
@@ -227,8 +223,12 @@ export function proposeAnswers(snapshot: unknown, approvedResponses: unknown): A
         continue
       }
     } else {
-      if (typeof value !== 'string' || !value.trim()) {
-        heldFields.push(held(field.id, 'invalid-value', `value for ${field.id} is not a non-empty string`))
+      if (typeof value !== 'string') {
+        heldFields.push(held(field.id, 'invalid-value', `value for ${field.id} is not a string`))
+        continue
+      }
+      if (!value.trim() && field.required) {
+        heldFields.push(held(field.id, 'unanswered-required-field', `required field ${field.id} has an empty approved response`))
         continue
       }
     }

@@ -506,10 +506,37 @@ function isOptionalQuestion(question: string): boolean {
   return /\boptional\b/i.test(question)
 }
 
+const STOPWORDS = new Set([
+  'a', 'an', 'the',
+  'i', 'you', 'he', 'she', 'it', 'we', 'they', 'me', 'him', 'her', 'us', 'them',
+  'my', 'your', 'his', 'its', 'our', 'their', 'mine', 'ours', 'yours', 'hers', 'theirs',
+  'this', 'that', 'these', 'those', 'who', 'whom', 'whose', 'which', 'what',
+  'am', 'is', 'are', 'was', 'were', 'be', 'been', 'have', 'has', 'had', 'do', 'does', 'did',
+  'will', 'would', 'can', 'could', 'may', 'might', 'must', 'shall', 'should',
+  'in', 'on', 'at', 'by', 'for', 'with', 'of', 'to', 'from', 'into', 'over', 'under',
+  'after', 'before', 'during', 'through', 'via', 'against', 'between', 'among', 'without',
+  'and', 'or', 'but', 'if', 'then', 'so', 'as', 'when', 'while', 'because', 'since',
+  'each', 'every', 'any', 'all', 'both', 'few', 'several', 'many', 'more', 'most', 'less', 'other', 'another', 'own', 'same', 'such', 'only', 'also', 'very'
+])
+const GREETING_WORDS = new Set([
+  'dear', 'hello', 'hi', 'hey', 'greetings', 'welcome', 'thank', 'thanks', 'sincerely', 'regards', 'best', 'cordial'
+])
+
+function wordsOf(text: string): Set<string> {
+  const words = new Set<string>()
+  for (const token of text.toLowerCase().split(/[^a-z0-9]+/)) {
+    if (!token || STOPWORDS.has(token) || GREETING_WORDS.has(token)) continue
+    words.add(token)
+  }
+  return words
+}
+
 function isSupportedClaim(text: string, cited: Evidence[]): boolean {
   // Boolean form of the grounding verdict in checkGrounding: every numeric
-  // value must appear in the cited evidence and the claimed employment
-  // level must not exceed the cited evidence level.
+  // value must appear in the cited evidence, the claimed employment level
+  // must not exceed the cited evidence level, and every non-stopword token
+  // of the claim must appear in the cited evidence (an invented tool or a
+  // changed metric counts as unsupported wording).
   if (!text.trim()) return true
   if (cited.length === 0) return false
   const evidenceText = cited.map(item => item.text).join('\n')
@@ -518,7 +545,12 @@ function isSupportedClaim(text: string, cited: Evidence[]): boolean {
     if (!evidenceNumbers.has(number)) return false
   }
   const maxLevel = Math.max(...cited.map(item => LEVEL_RANK[item.level]))
-  return claimedLevel(text) <= maxLevel
+  if (claimedLevel(text) > maxLevel) return false
+  const supportedWords = wordsOf(evidenceText)
+  for (const word of wordsOf(text)) {
+    if (!supportedWords.has(word)) return false
+  }
+  return true
 }
 const LEVEL_RANK = { learning: 0, project: 1, professional: 2 } as const
 
@@ -860,6 +892,23 @@ export async function run(
       return summaryFor(job, decision, 'held', fromDigest, reason)
     }
 
+    const storedClaimsSupported = (version: ApplicationVersion): boolean => {
+      const evidenceById = new Map<string, Evidence>()
+      for (const item of version.record.evidence) evidenceById.set(item.id, item)
+      const check = (claim: { text: string, 'evidence-ids': string[] }): boolean => {
+        const citedEvidence = claim['evidence-ids'].map(id => evidenceById.get(id)).filter(Boolean) as Evidence[]
+        if (citedEvidence.length !== claim['evidence-ids'].length) return false
+        return isSupportedClaim(claim.text, citedEvidence)
+      }
+      for (const claim of version.record.kit.resume) if (!check(claim)) return false
+      for (const claim of version.record.kit.letter) if (!check(claim)) return false
+      for (const entry of version.record.kit.answers) {
+        if (entry.answer === null) continue
+        if (!check(entry.answer)) return false
+      }
+      return true
+    }
+
     const prepareArtifact = async (
       job: Job,
       kitInput: unknown,
@@ -1117,6 +1166,15 @@ export async function run(
         await saveEntry(job)
         return summaryFor(job, 'requeued', 'selected', digest, 'artifact-changed')
       }
+      // Recheck stored wording on resume before queueing or judging.
+      if (!storedClaimsSupported(version)) {
+        await appendEvent(job.id, 'drafted', 'held', digest, 'unsupported-claim')
+        entry.stage = 'held'
+        entry.digest = digest
+        entry['last-error'] = 'unsupported-claim'
+        await saveEntry(job)
+        return summaryFor(job, 'hold', 'held', digest, 'unsupported-claim', version)
+      }
       // The review mode is bound into the artifact policy version. A mode
       // switch must not let a stored version skip its review path, so a
       // version drafted under another mode is requeued and redrafted.
@@ -1323,16 +1381,18 @@ export async function run(
           return summaryFor(job, 'error', latest.to, latest.digest, 'artifact-unavailable')
         }
         if (latest.to === 'pending-owner' || latest.to === 'reviewed') {
-          // A mode switch must not let a stored version keep its state:
-          // versions drafted under another review mode are requeued and
-          // redrafted so they pass through the current mode's review path.
-          // Approved versions are never mutated and skip this check.
+          // Mode and wording are rechecked on resume: versions drafted
+          // under another review mode are requeued, versions with
+          // unsupported wording are held. Approved versions are never
+          // mutated and skip this check.
           let versionPolicy: string | null = null
+          let stored: ApplicationVersion | null = null
           try {
-            const stored = await readApplicationVersion(store.artifactsRoot, job.id, latest.digest)
+            stored = await readApplicationVersion(store.artifactsRoot, job.id, latest.digest)
             versionPolicy = stored.record['policy-version']
           } catch {
             versionPolicy = null
+            stored = null
           }
           if (versionPolicy !== policyVersion) {
             const changed = invalidationDigest(job.id, latest.digest, 'review-mode-changed:' + policyVersion)
@@ -1345,6 +1405,14 @@ export async function run(
             entry['last-error'] = null
             await saveEntry(job)
             latest = event
+          } else if (stored !== null && !storedClaimsSupported(stored)) {
+            const changed = invalidationDigest(job.id, latest.digest, 'unsupported-claim:' + job.id)
+            await appendEvent(job.id, latest.to, 'held', changed, 'unsupported-claim')
+            entry.stage = 'held'
+            entry.digest = changed
+            entry['last-error'] = 'unsupported-claim'
+            await saveEntry(job)
+            return summaryFor(job, 'hold', 'held', changed, 'unsupported-claim', stored)
           }
         }
         if (latest.to === 'pending-owner' || latest.to === 'reviewed' || latest.to === 'approved') {

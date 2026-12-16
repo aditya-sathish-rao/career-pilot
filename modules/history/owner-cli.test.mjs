@@ -144,7 +144,7 @@ test('owner CLI refuses non-interactive sessions and cancelled confirmations wit
     const cancelled = makeIo(true, ['no'])
     await rejectsCode(runOwnerCli(args, cancelled.io, { clock: () => stamp(50) }), 'owner-confirmation-required')
     assert.equal(cancelled.prompts.length, 1)
-    assert.deepEqual(cancelled.output, [])
+    assert.deepEqual(cancelled.output, ['job: demo:1\n', 'state: reviewed\n', 'version: ' + digest + '\n'])
     assert.deepEqual(await history.latest('demo:1'), reviewed)
   })
 })
@@ -210,7 +210,7 @@ test('owner CLI performs decisions with private comments absent from output', as
       reason: marker,
     })
     assert.deepEqual(await history.latest('demo:1'), approved)
-    assert.equal(approveRun.output.join(''), 'committed approved\n')
+    assert.ok(approveRun.output.join('').endsWith('committed approved\n'))
     assert.equal(approveRun.output.join('').includes(marker), false)
     assert.equal(approveRun.prompts.join('').includes(marker), false)
     assert.equal(approveRun.prompts.join('').includes(versions['demo:1'].digest), false)
@@ -236,7 +236,7 @@ test('owner CLI performs decisions with private comments absent from output', as
       'confirm-applied', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot,
     ], wrongApply.io, { clock: () => stamp(62) }), 'stale-digest')
     assert.equal((await history.latest('demo:1')).to, 'approved')
-    assert.equal(wrongApply.output.join(''), '')
+    assert.equal(wrongApply.output.join('').includes('committed'), false)
     await writeFile(pdfPath, versions['demo:1'].pdfBytes)
 
     const applyRun = makeIo(true, ['yes'])
@@ -249,7 +249,7 @@ test('owner CLI performs decisions with private comments absent from output', as
     assert.equal(applied.digest, versions['demo:1'].digest)
     assert.equal(applied.at, stamp(63))
     assert.equal(applied.reason, marker)
-    assert.equal(applyRun.output.join(''), 'committed applied\n')
+    assert.ok(applyRun.output.join('').endsWith('committed applied\n'))
     assert.equal(applyRun.output.join('').includes(marker), false)
 
     const missingVersion = await writeVersion(artifactsRoot, 'missing artifact version', 'demo:5')
@@ -269,7 +269,7 @@ test('owner CLI performs decisions with private comments absent from output', as
     assert.equal(rejected.from, 'reviewed')
     assert.equal(rejected.digest, versions['demo:2'].digest)
     assert.equal(rejected.reason, marker)
-    assert.equal(rejectRun.output.join(''), 'committed rejected\n')
+    assert.ok(rejectRun.output.join('').endsWith('committed rejected\n'))
     assert.equal(rejectRun.output.join('').includes(marker), false)
 
     const reopenRun = makeIo(true, ['yes'])
@@ -280,7 +280,7 @@ test('owner CLI performs decisions with private comments absent from output', as
     assert.equal(reopened.from, 'rejected')
     assert.equal(reopened.actor, 'owner')
     assert.equal(reopened.digest, null)
-    assert.equal(reopenRun.output.join(''), 'committed found\n')
+    assert.ok(reopenRun.output.join('').endsWith('committed found\n'))
 
     const changesRun = makeIo(true, ['yes'])
     const changes = await runOwnerCli([
@@ -291,7 +291,7 @@ test('owner CLI performs decisions with private comments absent from output', as
     assert.equal(changes.actor, 'owner')
     assert.equal(changes.digest, versions['demo:3'].digest)
     assert.equal(changes.reason, marker)
-    assert.equal(changesRun.output.join(''), 'committed selected\n')
+    assert.ok(changesRun.output.join('').endsWith('committed selected\n'))
     assert.equal(changesRun.output.join('').includes(marker), false)
   })
 })
@@ -321,7 +321,7 @@ test('owner CLI handles pending-owner manual decisions and rejects changed artif
     assert.equal(approved.to, 'approved')
     assert.equal(approved.digest, approvedVersion.digest)
     assert.equal(approved.reason, marker)
-    assert.equal(approveRun.output.join(''), 'committed approved\n')
+    assert.ok(approveRun.output.join('').endsWith('committed approved\n'))
     assert.equal(approveRun.output.join('').includes(marker), false)
     assert.deepEqual(await history.pendingNotices('demo:p1'), [])
 
@@ -332,7 +332,7 @@ test('owner CLI handles pending-owner manual decisions and rejects changed artif
     assert.equal(rejected.from, 'pending-owner')
     assert.equal(rejected.to, 'rejected')
     assert.equal(rejected.digest, rejectedVersion.digest)
-    assert.equal(rejectRun.output.join(''), 'committed rejected\n')
+    assert.ok(rejectRun.output.join('').endsWith('committed rejected\n'))
     assert.deepEqual(await history.pendingNotices('demo:p2'), [])
 
     const changesRun = makeIo(true, ['yes'])
@@ -342,7 +342,7 @@ test('owner CLI handles pending-owner manual decisions and rejects changed artif
     assert.equal(changes.from, 'pending-owner')
     assert.equal(changes.to, 'selected')
     assert.equal(changes.digest, changesVersion.digest)
-    assert.equal(changesRun.output.join(''), 'committed selected\n')
+    assert.ok(changesRun.output.join('').endsWith('committed selected\n'))
 
     const recordPath = join(staleVersion.directory, 'application.json')
     const original = await readFile(recordPath, 'utf8')
@@ -354,7 +354,7 @@ test('owner CLI handles pending-owner manual decisions and rejects changed artif
       'approve', '--root', root, '--job-id', 'demo:p4', '--artifacts-root', artifactsRoot, '--digest', staleVersion.digest,
     ], staleRun.io, { clock: () => stamp(73) }), 'stale-digest')
     assert.equal((await history.latest('demo:p4')).to, 'pending-owner')
-    assert.equal(staleRun.output.join(''), '')
+    assert.equal(staleRun.output.join('').includes('committed'), false)
     assert.equal((await history.latest('demo:p4')).reason, 'manual review queue')
 
     await writeFile(recordPath, original)
@@ -385,9 +385,11 @@ test('W3-01 owner CLI requires the reviewed digest and rejects older versions', 
     await rejectsCode(runOwnerCli(['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', first.digest], makeIo(true, ['yes']).io, { clock: () => stamp(61) }), 'stale-digest')
     assert.equal((await history.latest('demo:1')).to, 'pending-owner')
     assert.equal((await history.latest('demo:1')).digest, second.digest)
-    const approved = await runOwnerCli(['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', second.digest], makeIo(true, ['yes']).io, { clock: () => stamp(62) })
+    const approveIo = makeIo(true, ['yes'])
+    const approved = await runOwnerCli(['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', second.digest], approveIo.io, { clock: () => stamp(62) })
     assert.equal(approved.to, 'approved')
     assert.equal(approved.digest, second.digest)
     assert.equal((await history.latest('demo:1')).to, 'approved')
+    assert.deepEqual(approveIo.output, ['job: demo:1\n', 'state: pending-owner\n', 'version: ' + second.digest + '\n', 'committed approved\n'])
   })
 })

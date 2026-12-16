@@ -16,6 +16,7 @@ import {
   create as createHistory,
   HistoryError,
   readApplicationVersion,
+  writeApplicationVersion,
 } from '../history/index.ts'
 import { create as createPhone, createFileStore } from '../phone/index.ts'
 import { run, RunnerError, POLICY_VERSION_MANUAL, POLICY_VERSION_JUDGE } from './index.ts'
@@ -1095,6 +1096,169 @@ test('W3-03 level-promoted letter claims never reach human review in manual mode
   assert.equal(job.reason, 'unsupported-claim')
   assert.equal(h.counts.transport, 0)
   assert.equal((await h.history.latest('demo:1')).to, 'held')
+})
+
+test('W3-03 invented tool wording never reaches human review in manual mode', async t => {
+  const h = await makeHarness(t)
+  const { mkdir } = await import('node:fs/promises')
+  const { createHash } = await import('node:crypto')
+  const { artifactPath } = await import('../drafting/index.ts')
+  const pdfBytes = Buffer.from('%PDF-1.7\nJob: demo:1\n- Built a personal HTTP server using Rust, Tokio and Kubernetes.\n')
+  const pdfSha = createHash('sha256').update(pdfBytes).digest('hex')
+  const pdfPath = artifactPath(h.artifactsRoot, 'demo:1', pdfSha)
+  await mkdir(join(pdfPath, '..'), { recursive: true, mode: 0o700 })
+  await writeFile(pdfPath, pdfBytes, { mode: 0o600 })
+  const ports = {
+    ...h.basePorts,
+    draft: async (profile, job, match, local, feedback) => ({
+      'job-id': job.id,
+      resume: [{ text: 'Built a personal HTTP server using Rust, Tokio and Kubernetes.', 'evidence-ids': ['p1'] }],
+      letter: [{ text: 'Built a personal HTTP server using Rust and Tokio.', 'evidence-ids': ['p1'] }],
+      answers: [],
+      'pdf-sha256': pdfSha,
+    }),
+  }
+  const result = await run(h.profile, ports, h.local, null, h.store, h.clock)
+  const job = result.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'held')
+  assert.equal(job.reason, 'unsupported-claim')
+  assert.equal(h.counts.transport, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'held')
+})
+
+test('W3-03 changed metric with the same number never reaches human review in manual mode', async t => {
+  const profile = structuredClone(fixture.profile)
+  profile.evidence.push({ id: 'm1', level: 'project', text: 'Reduced deployment time by 40%.' })
+  profile.resumes.backend.push('m1')
+  const h = await makeHarness(t, { profile })
+  const { mkdir } = await import('node:fs/promises')
+  const { createHash } = await import('node:crypto')
+  const { artifactPath } = await import('../drafting/index.ts')
+  const pdfBytes = Buffer.from('%PDF-1.7\nJob: demo:1\n- Reduced costs by 40%.\n')
+  const pdfSha = createHash('sha256').update(pdfBytes).digest('hex')
+  const pdfPath = artifactPath(h.artifactsRoot, 'demo:1', pdfSha)
+  await mkdir(join(pdfPath, '..'), { recursive: true, mode: 0o700 })
+  await writeFile(pdfPath, pdfBytes, { mode: 0o600 })
+  const ports = {
+    ...h.basePorts,
+    match: async (profile, job, local) => ({
+      decision: 'draft', reason: 'project-evidence-match', 'resume-id': 'backend', 'evidence-ids': ['m1'],
+    }),
+    draft: async (profile, job, match, local, feedback) => ({
+      'job-id': job.id,
+      resume: [{ text: 'Reduced costs by 40%.', 'evidence-ids': ['m1'] }],
+      letter: [{ text: 'Reduced deployment time by 40%.', 'evidence-ids': ['m1'] }],
+      answers: [],
+      'pdf-sha256': pdfSha,
+    }),
+  }
+  const result = await run(h.profile, ports, h.local, null, h.store, h.clock)
+  const job = result.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'held')
+  assert.equal(job.reason, 'unsupported-claim')
+  assert.equal(h.counts.transport, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'held')
+})
+
+test('W3-03 unchanged fixture fact still passes to human review in manual mode', async t => {
+  const h = await makeHarness(t)
+  const result = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const job = result.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'pending-owner')
+  assert.equal(job.decision, 'draft')
+  assert.equal(result.notices.length, 1)
+  assert.equal(h.counts.transport, 1)
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+})
+
+test('W3-03 stored unsupported wording is rechecked and held on resume', async t => {
+  const h = await makeHarness(t)
+  const pdfBytes = Buffer.from('%PDF-1.7\nJob: demo:1\n- Built a personal HTTP server using Rust, Tokio and Kubernetes.\n')
+  const pdfSha = createHash('sha256').update(pdfBytes).digest('hex')
+  const record = {
+    version: 1,
+    job: structuredClone(fixture.jobs[0]),
+    kit: {
+      'job-id': 'demo:1',
+      resume: [{ text: 'Built a personal HTTP server using Rust, Tokio and Kubernetes.', 'evidence-ids': ['p1'] }],
+      letter: [{ text: 'Built a personal HTTP server using Rust and Tokio.', 'evidence-ids': ['p1'] }],
+      answers: [],
+      'pdf-sha256': pdfSha,
+    },
+    evidence: structuredClone(fixture.profile.evidence),
+    'policy-version': 'v1-manual',
+  }
+  const version = await writeApplicationVersion(h.artifactsRoot, record, pdfBytes)
+  await h.history.append({ 'job-id': 'demo:1', digest: null, from: null, to: 'found', actor: 'runner', at: '2026-01-01T00:00:00.000Z', reason: 'found' })
+  await h.history.append({ 'job-id': 'demo:1', digest: null, from: 'found', to: 'selected', actor: 'runner', at: '2026-01-01T00:00:01.000Z', reason: 'selected' })
+  await h.history.append({ 'job-id': 'demo:1', digest: version.digest, from: 'selected', to: 'drafted', actor: 'runner', at: '2026-01-01T00:00:02.000Z', reason: 'drafted' })
+  const resumed = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const resumedJob = resumed.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(resumedJob.state, 'held')
+  assert.equal(resumedJob.decision, 'hold')
+  assert.equal(resumedJob.reason, 'unsupported-claim')
+  assert.equal(resumedJob.digest, version.digest)
+  assert.equal(h.counts.transport, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'held')
+  assert.equal((await h.history.latest('demo:1')).reason, 'unsupported-claim')
+  assert.deepEqual(await h.history.pendingNotices('demo:1'), [])
+})
+
+test('W3-03 stored pending-owner wording is rechecked and held before approval', async t => {
+  const h = await makeHarness(t)
+  const pdfBytes = Buffer.from('%PDF-1.7\nJob: demo:1\n- Built a personal HTTP server using Rust, Tokio and Kubernetes.\n')
+  const pdfSha = createHash('sha256').update(pdfBytes).digest('hex')
+  const record = {
+    version: 1,
+    job: structuredClone(fixture.jobs[0]),
+    kit: {
+      'job-id': 'demo:1',
+      resume: [{ text: 'Built a personal HTTP server using Rust, Tokio and Kubernetes.', 'evidence-ids': ['p1'] }],
+      letter: [{ text: 'Built a personal HTTP server using Rust and Tokio.', 'evidence-ids': ['p1'] }],
+      answers: [],
+      'pdf-sha256': pdfSha,
+    },
+    evidence: structuredClone(fixture.profile.evidence),
+    'policy-version': 'v1-manual',
+  }
+  const version = await writeApplicationVersion(h.artifactsRoot, record, pdfBytes)
+  await h.history.append({ 'job-id': 'demo:1', digest: null, from: null, to: 'found', actor: 'runner', at: '2026-01-01T00:00:00.000Z', reason: 'found' })
+  await h.history.append({ 'job-id': 'demo:1', digest: null, from: 'found', to: 'selected', actor: 'runner', at: '2026-01-01T00:00:01.000Z', reason: 'selected' })
+  await h.history.append({ 'job-id': 'demo:1', digest: version.digest, from: 'selected', to: 'drafted', actor: 'runner', at: '2026-01-01T00:00:02.000Z', reason: 'drafted' })
+  await h.history.append({ 'job-id': 'demo:1', digest: version.digest, from: 'drafted', to: 'pending-owner', actor: 'runner', at: '2026-01-01T00:00:03.000Z', reason: 'manual review queue' })
+  const result = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const job = result.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'held')
+  assert.equal(job.decision, 'hold')
+  assert.equal(job.reason, 'unsupported-claim')
+  assert.notEqual(job.digest, version.digest)
+  assert.equal(h.counts.transport, 0)
+  assert.equal(result.notices.length, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'held')
+  assert.equal((await h.history.latest('demo:1')).reason, 'unsupported-claim')
+  assert.deepEqual(await h.history.pendingNotices('demo:1'), [])
+})
+
+test('W3-05 a transient scan outage preserves history and retries notices exactly once', async t => {
+  const h = await makeHarness(t, { failNotify: true })
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const firstJob = first.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(firstJob.state, 'pending-owner')
+  assert.equal(first.notices[0].status, 'failed')
+  assert.equal(h.counts.transport, 1)
+  h.transportState.fail = false
+  const historyCalls = { match: h.counts.match, draft: h.counts.draft }
+  const failingScan = { ...h.basePorts, scan: async () => { throw new Error('transient scan outage') } }
+  await assert.rejects(run(h.profile, failingScan, h.local, null, h.store, h.clock))
+  assert.equal(h.counts.transport, 1)
+  assert.equal(h.counts.match, historyCalls.match)
+  assert.equal(h.counts.draft, historyCalls.draft)
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+  assert.deepEqual(await h.history.pendingNotices('demo:1'), [{ digest: firstJob.digest, 'queued-at': (await h.history.latest('demo:1')).at }])
+  const resumed = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  assert.deepEqual(resumed.notices, [{ 'job-id': 'demo:1', digest: firstJob.digest, status: 'delivered', reason: null }])
+  assert.equal(h.counts.transport, 2)
+  assert.equal(h.counts.draft, historyCalls.draft)
 })
 
 test('W3-04 runner holds a kit whose mandatory not-optional question is unanswered', async t => {

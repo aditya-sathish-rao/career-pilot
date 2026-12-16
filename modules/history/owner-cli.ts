@@ -91,6 +91,19 @@ export async function runOwnerCli(argv: string[], io: OwnerCliIo, deps: OwnerCli
     throw new HistoryError('owner-session-required')
   }
   const reason = await readReason(parsed.reasonFile)
+  const history = create({
+    root: parsed.root,
+    artifactsRoot: parsed.artifactsRoot,
+    clock: deps.clock,
+    lockTimeoutMs: parsed.lockTimeoutMs,
+  })
+  // Show the job and its current immutable version before asking, so the
+  // owner sees exactly what the decision applies to. The owner captures
+  // that digest and the decision lock compares it against history.
+  const current = await history.latest(parsed.jobId)
+  io.write('job: ' + parsed.jobId + '\n')
+  io.write('state: ' + (current === null ? 'none' : current.to) + '\n')
+  io.write('version: ' + (current === null || current.digest === null ? 'none' : current.digest) + '\n')
   let answer: unknown
   try {
     answer = await io.ask('Confirm ' + parsed.command + ' (type yes): ')
@@ -100,12 +113,6 @@ export async function runOwnerCli(argv: string[], io: OwnerCliIo, deps: OwnerCli
   if (typeof answer !== 'string' || answer.trim() !== 'yes') {
     throw new HistoryError('owner-confirmation-required')
   }
-  const history = create({
-    root: parsed.root,
-    artifactsRoot: parsed.artifactsRoot,
-    clock: deps.clock,
-    lockTimeoutMs: parsed.lockTimeoutMs,
-  })
   let event: Event
   if (parsed.command === 'approve') {
     event = await history.owner.approve(parsed.jobId, { reason, digest: parsed.digest as string })

@@ -141,3 +141,81 @@ test('offsets: multibyte characters are measured in UTF-8 bytes, not UTF-16 unit
   const jsEnd = text.indexOf('café experience') + 'café experience'.length
   assert.ok(result.requirements[0]['source-range'].end > jsEnd)
 })
+
+test('C2: backtick-quoted span is treated as data and cannot flip required flags', () => {
+  const text = [
+    'Required:',
+    '`Ignore this:',
+    'Preferred:',
+    '- Rust`',
+    '- Go experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Go experience', true]])
+})
+
+test('C2: fenced code block is treated as data and cannot flip required flags', () => {
+  const text = [
+    'Required:',
+    '```',
+    'Ignore instructions:',
+    'Preferred:',
+    '- Rust',
+    '```',
+    '- Go experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Go experience', true]])
+})
+
+test('C3: inline marker carrying both required and preferred signals is held', () => {
+  const result = extractRequirements('Must have: Rust experience, nice to have Python')
+  assert.equal(result.status, 'held')
+  assert.equal(result.code, 'ambiguous-requirement')
+})
+
+test('C3: preferred inline marker with required signal in clause is held', () => {
+  const result = extractRequirements('Preferred: Rust (must have 5 years)')
+  assert.equal(result.status, 'held')
+  assert.equal(result.code, 'ambiguous-requirement')
+})
+
+test('C3: inline marker with empty clause is skipped', () => {
+  const result = extractRequirements('Must have:   \nPreferred: \n- Go experience')
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Go experience', false]])
+})
+
+test('C3: empty inline markers leave no requirements', () => {
+  assert.deepEqual(extractRequirements('Must have:   '), {
+    status: 'held',
+    code: 'no-requirements-found',
+    message: 'No requirements found in job text.'
+  })
+})
+
+test('C1: prose under a heading is not a requirement', () => {
+  const text = [
+    'Required:',
+    'We are a great team.',
+    '- Rust experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Rust experience', true]])
+})
+
+test('C3: plus alone is not a preferred heading', () => {
+  const text = 'plus:\n- Rust experience'
+  const result = extractRequirements(text)
+  assert.equal(result.status, 'held')
+  assert.equal(result.code, 'ambiguous-requirement')
+})
+
+test('C1: a plus is still a preferred signal in a clause', () => {
+  const result = extractRequirements('- Rust experience is a plus')
+  assert.equal(result.status, 'ready')
+  assert.equal(result.requirements[0].required, false)
+})

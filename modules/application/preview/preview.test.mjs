@@ -91,6 +91,15 @@ test('C2: unsafe PDF reference scheme renders as text, never as href', () => {
   const schemeRelative = showKit(makeKit({'pdf-path': '//example.com/kit.pdf'}), current())
   assert.ok(!schemeRelative.html.includes('<a href='), 'scheme-relative path must not become a link')
   assert.ok(schemeRelative.html.includes('//example.com/kit.pdf'), 'reference should still be visible as text')
+  for (const pdfPath of [
+    '/\n/evil.com/kit.pdf',
+    '/\t/evil.com/kit.pdf',
+    '/\r/evil.com/kit.pdf',
+    '/\\evil.com/kit.pdf'
+  ]) {
+    const normalized = showKit(makeKit({'pdf-path': pdfPath}), current())
+    assert.ok(!normalized.html.includes('<a href='), `normalized path must not become a link: ${JSON.stringify(pdfPath)}`)
+  }
 })
 
 test('C2: slash-prefixed PDF path is escaped inside the href attribute', () => {

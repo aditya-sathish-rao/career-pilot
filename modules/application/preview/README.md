@@ -40,8 +40,9 @@ All kit text is untrusted and escaped by `escapeText` before rendering:
 cannot split listing columns or rows.
 
 The PDF reference is linked only for absolute local paths starting with a
-single `/`; any other reference (for example a `javascript:` URL) renders
-as escaped text with no `href`.
+single `/` and containing no backslash or ASCII control characters; any
+other reference (for example a `javascript:` URL) renders as escaped text
+with no `href`.
 
 ## Tests
 

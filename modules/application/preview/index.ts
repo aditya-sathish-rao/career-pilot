@@ -109,9 +109,11 @@ export function escapeText(value: string): string {
     .replaceAll('\\', '\\\\')
 }
 
+const LINKABLE_PDF_PATH = /^\/(?!\/)[^\\\u0000-\u001f\u007f]*$/
+
 function pdfReference(pdfPath: string): string {
   const escaped = escapeText(pdfPath)
-  if (pdfPath.startsWith('/') && !pdfPath.startsWith('//')) {
+  if (LINKABLE_PDF_PATH.test(pdfPath)) {
     return `<a href="${escaped}">${escaped}</a>`
   }
   return escaped

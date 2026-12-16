@@ -21,8 +21,11 @@ requirement with deterministic tie breaks. Pure, offline, no models.
 ## Rules (ticket owner's literal choices)
 
 - Only facts with `verification` `owner-verified` or `verified` are
-  eligible. `proposed`, `pending`, `rejected` and `unverified` facts never
-  satisfy a requirement; only owner verification promotes a proposed fact.
+  eligible. Both denote the owner-verified state: `verified` is assigned
+  only by the explicit owner verification step (W1-E verifyFact),
+  and `owner-verified` is the equivalent state from the desktop schema.
+  `proposed`, `pending`, `rejected` and `unverified` facts never satisfy a
+  requirement; only owner verification promotes a proposed fact.
 - Level hierarchy `learning < project < professional`: a fact satisfies a
   requirement only at or above the requirement's level. Project work
   cannot satisfy professional tenure; professional work can satisfy a

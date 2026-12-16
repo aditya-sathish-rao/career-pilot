@@ -26,11 +26,13 @@ Exports `writeDraft(requirements, evidence, resumeTemplate, model)` from
    template sections, non-empty sections and letter, and every claim carries
    non-empty text plus at least one supplied evidence ID. Extra fields,
    duplicate or unknown IDs, and unstructured output are issues, never ready.
+   Resume section ids are trimmed and must not use the reserved cover-letter
+   section name `letter`.
 3. Claim-level issues trigger at most two repairs. A repair asks the model
    for replacement claims for exactly the failed `{section, index}` slots;
    code splices only those slots, preserving passing claims untouched, then
-   revalidates the entire draft. Structural failures trigger a full rewrite
-   request carrying the issue list instead.
+   revalidates the entire draft. Structural and other non-claim issues hold
+   immediately after the initial call without a rewrite.
 4. After the initial call plus two repairs (at most three model calls), any
    remaining issue returns `held` with `draft-invalid-output`. Model
    operational errors propagate; only invalid output is repaired or held.
@@ -48,5 +50,6 @@ and prior drafts are untrusted data in the prompt.
 ## Tests
 
 `node --test modules/application/writing/*.test.mjs` covers the valid path,
-bounded exhaustion and hold, claim-only repair with preservation, missing
-fact IDs, deterministic replay, error propagation and input validation.
+bounded claim repair and hold, structural hold, claim preservation,
+malformed revision rejection, missing fact IDs, deterministic replay, error
+propagation and input validation.

@@ -15,6 +15,7 @@ export type WriteDraftResult =
   | { status: 'held', code: 'draft-invalid-output', issues: DraftIssue[], attempts: number }
 
 const MAX_REPAIRS = 2
+const LETTER_SECTION = 'letter'
 const LEVELS = new Set(['learning', 'project', 'professional'])
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/
 
@@ -75,7 +76,7 @@ function parseTemplate(input: unknown): ResumeTemplate {
   const out: string[] = []
   for (const raw of sections) {
     const section = typeof raw === 'string' ? raw.trim() : ''
-    if (section.length === 0 || seen.has(section)) fail('invalid-resume-template')
+    if (section.length === 0 || section === LETTER_SECTION || seen.has(section)) fail('invalid-resume-template')
     seen.add(section)
     out.push(section)
   }
@@ -177,11 +178,11 @@ function validateDraft(raw: unknown, evidenceIds: Set<string>, templateSections:
 
   let letter: Claim[] = []
   if (!Array.isArray(raw.letter)) {
-    issues.push(issue('letter', null, 'invalid-model-output'))
+    issues.push(issue(LETTER_SECTION, null, 'invalid-model-output'))
   } else {
-    if (raw.letter.length === 0) issues.push(issue('letter', null, 'empty-section'))
+    if (raw.letter.length === 0) issues.push(issue(LETTER_SECTION, null, 'empty-section'))
     raw.letter.forEach((claim, index) => {
-      const checked = checkClaim(claim, 'letter', index, evidenceIds, issues)
+      const checked = checkClaim(claim, LETTER_SECTION, index, evidenceIds, issues)
       letter.push(checked ?? placeholderClaim(claim))
     })
   }
@@ -273,14 +274,30 @@ function applyRevisions(base: Draft, raw: unknown, failed: DraftIssue[], evidenc
       issues.push(issue(null, null, 'invalid-revision'))
       continue
     }
-    const section = typeof entry.section === 'string' ? entry.section.trim() : ''
-    const key = `${section}:${String(entry.index)}`
+    const keys = Object.keys(entry).sort()
+    const rawSection = entry.section
+    const rawIndex = entry.index
+    if (
+      keys.length !== 3 || keys[0] !== 'claim' || keys[1] !== 'index' || keys[2] !== 'section' ||
+      typeof rawSection !== 'string' ||
+      typeof rawIndex !== 'number' || !Number.isInteger(rawIndex) || rawIndex < 0
+    ) {
+      issues.push(issue(
+        typeof rawSection === 'string' ? rawSection.trim() || null : null,
+        typeof rawIndex === 'number' ? rawIndex : null,
+        'invalid-revision'
+      ))
+      continue
+    }
+    const section = rawSection.trim()
+    const index = rawIndex
+    const key = `${section}:${index}`
     if (section.length === 0 || !failedKeys.has(key) || seen.has(key)) {
-      issues.push(issue(typeof entry.section === 'string' ? entry.section : null, typeof entry.index === 'number' ? entry.index : null, 'invalid-revision'))
+      issues.push(issue(section.length > 0 ? section : null, index, 'invalid-revision'))
       continue
     }
     seen.add(key)
-    const checked = checkClaim(entry.claim, section, Number(entry.index), evidenceIds, issues)
+    const checked = checkClaim(entry.claim, section, index, evidenceIds, issues)
     if (checked) replacements.set(key, checked)
   }
   if (issues.length > 0 || seen.size !== failed.length) {
@@ -291,7 +308,7 @@ function applyRevisions(base: Draft, raw: unknown, failed: DraftIssue[], evidenc
       id: section.id,
       claims: section.claims.map((claim, index) => replacements.get(`${section.id}:${index}`) ?? claim)
     })),
-    letter: base.letter.map((claim, index) => replacements.get(`letter:${index}`) ?? claim)
+    letter: base.letter.map((claim, index) => replacements.get(`${LETTER_SECTION}:${index}`) ?? claim)
   }
   return { draft, issues: [] }
 }
@@ -318,41 +335,22 @@ export async function writeDraft(
   let output = await model('draft', { system: SYSTEM_PROMPT, prompt: JSON.stringify({ task: 'write-draft', ...context }), schema: draftSchema() })
   attempts += 1
   let checked = validateDraft(output, evidenceIds, parsedTemplate.sections)
-  // Keep the last structurally complete draft (if any) so claim-level repairs
-  // can revise only failed claims. Structural failures trigger full rewrites.
   let base: Draft | null = checked.draft
 
   for (let repair = 0; checked.issues.length > 0 && repair < MAX_REPAIRS; repair += 1) {
-    const issues = checked.issues
-    const claimLocal = base !== null && issues.every(item => item.section !== null && item.index !== null)
-    if (claimLocal) {
-      const failed = issues.filter(item => item.section !== null && item.index !== null)
-      // Rebuild current draft text so the model sees what it must fix.
-      const current = base!
-      output = await model('draft', {
-        system: SYSTEM_PROMPT,
-        prompt: JSON.stringify({ task: 'revise-draft', ...context, current, revise: failed }),
-        schema: reviseSchema()
-      })
-      attempts += 1
-      const applied = applyRevisions(current, output, failed, evidenceIds)
-      if (applied.draft) {
-        base = applied.draft
-        checked = validateDraft(base, evidenceIds, parsedTemplate.sections)
-      } else {
-        checked = applied
-        base = null
-      }
-    } else {
-      output = await model('draft', {
-        system: SYSTEM_PROMPT,
-        prompt: JSON.stringify({ task: 'write-draft', ...context, issues }),
-        schema: draftSchema()
-      })
-      attempts += 1
-      checked = validateDraft(output, evidenceIds, parsedTemplate.sections)
-      base = checked.draft
-    }
+    if (base === null) break
+    const failed = checked.issues.filter(item => item.section !== null && item.index !== null)
+    if (failed.length === 0 || failed.length !== checked.issues.length) break
+    output = await model('draft', {
+      system: SYSTEM_PROMPT,
+      prompt: JSON.stringify({ task: 'revise-draft', ...context, current: base, revise: failed }),
+      schema: reviseSchema()
+    })
+    attempts += 1
+    const applied = applyRevisions(base, output, failed, evidenceIds)
+    if (!applied.draft) continue
+    base = applied.draft
+    checked = validateDraft(base, evidenceIds, parsedTemplate.sections)
   }
 
   if (checked.issues.length === 0 && checked.draft) {

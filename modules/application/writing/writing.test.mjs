@@ -54,23 +54,25 @@ test('C1 valid model output yields structured draft with claims linked to suppli
   assert.ok(typeof calls[0].input.schema === 'object')
 })
 
-test('C2 invalid output exhausts bounded repairs (initial + 2) and holds with stable code', async () => {
+test('C2 structural invalid output holds after the initial call', async () => {
   const bad = () => ({ sections: [{ id: 'summary', claims: [{ text: 'x', 'evidence-ids': ['invented'] }] }], letter: [] })
   const { model, calls } = fakeModel([bad(), bad(), bad(), bad()])
   const result = await writeDraft(requirements, evidence, resumeTemplate, model)
   assert.equal(result.status, 'held')
   assert.equal(result.code, 'draft-invalid-output')
   assert.equal(result.draft, undefined)
-  assert.equal(calls.length, 3) // initial + at most two repairs, never more
+  assert.equal(calls.length, 1)
+  assert.equal(result.attempts, 1)
   assert.ok(result.issues.length > 0)
 })
 
-test('C2 unstructured string output also holds after bounded repairs', async () => {
+test('C2 unstructured string output holds after the initial call', async () => {
   const { model, calls } = fakeModel(['free text', 'free text', 'free text', 'free text'])
   const result = await writeDraft(requirements, evidence, resumeTemplate, model)
   assert.equal(result.status, 'held')
   assert.equal(result.code, 'draft-invalid-output')
-  assert.equal(calls.length, 3)
+  assert.equal(calls.length, 1)
+  assert.equal(result.attempts, 1)
 })
 
 test('C3 repair revises failed claims only, preserves passing claims, rechecks whole draft', async () => {
@@ -120,6 +122,27 @@ test('C3 claims without fact IDs are rejected, never returned ready', async () =
   assert.equal(result.status, 'held')
   assert.equal(result.code, 'draft-invalid-output')
   assert.equal(calls.length, 3)
+})
+
+test('malformed revision entries are rejected and hold after bounded repairs', async () => {
+  const broken = validDraft()
+  broken.sections[1].claims[0] = { text: 'Led rollout', 'evidence-ids': ['invented-id'] }
+  const badRevision = {
+    revised: [{ section: 'experience', index: '0', claim: { text: 'Led Kubernetes rollout', 'evidence-ids': ['fact-2'] }, extra: true }]
+  }
+  const { model, calls } = fakeModel([broken, badRevision, badRevision])
+  const result = await writeDraft(requirements, evidence, resumeTemplate, model)
+  assert.equal(result.status, 'held')
+  assert.equal(result.code, 'draft-invalid-output')
+  assert.equal(calls.length, 3)
+})
+
+test('reserved letter section name is rejected as an invalid template', async () => {
+  let called = 0
+  const model = async () => { called += 1; return validDraft() }
+  await assert.rejects(writeDraft(requirements, evidence, { sections: ['letter'] }, model), (e) => e.code === 'invalid-resume-template')
+  await assert.rejects(writeDraft(requirements, evidence, { sections: [' letter '] }, model), (e) => e.code === 'invalid-resume-template')
+  assert.equal(called, 0)
 })
 
 test('C3 deterministic replay: same fake script yields identical result', async () => {

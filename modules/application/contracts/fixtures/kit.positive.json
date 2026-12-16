@@ -1,0 +1,33 @@
+{
+  "schema-version": 2,
+  "job-id": "job-001",
+  "pdf-sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "facts": [
+    {"id": "fact-1", "text": "Shipped a Rust service in production for two years."},
+    {"id": "fact-2", "text": "Wrote integration tests in Rust."}
+  ],
+  "requirements": {
+    "status": "ready",
+    "items": [
+      {"id": "req-1", "source-range": {"start": 0, "end": 24}, "text": "Experience with Rust", "required": true}
+    ]
+  },
+  "selection": {
+    "status": "ready",
+    "items": [
+      {"requirement-id": "req-1", "fact-ids": ["fact-1"], "gaps": []}
+    ]
+  },
+  "draft": {
+    "status": "ready",
+    "claims": [
+      {"text": "Shipped a Rust service in production.", "fact-ids": ["fact-1"]}
+    ]
+  },
+  "answers": {
+    "status": "ready",
+    "answers": [
+      {"field-id": "field-1", "value": "Rust", "source": "fact-1", "owner-decision": "approved"}
+    ]
+  }
+}

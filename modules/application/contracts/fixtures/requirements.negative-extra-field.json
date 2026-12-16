@@ -1,0 +1,1 @@
+{"expected-code": "extra-field", "record": {"status": "ready", "items": [{"id": "req-1", "source-range": {"start": 0, "end": 24}, "text": "Experience with Rust", "required": true, "weight": 3}]}}

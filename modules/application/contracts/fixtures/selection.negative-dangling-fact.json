@@ -1,0 +1,1 @@
+{"expected-code": "dangling-fact-id", "context": {"requirement-ids": ["req-1"], "fact-ids": ["fact-1"]}, "record": {"status": "ready", "items": [{"requirement-id": "req-1", "fact-ids": ["fact-9"], "gaps": []}]}}

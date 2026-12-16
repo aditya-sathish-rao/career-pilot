@@ -1,0 +1,1 @@
+{"expected-code": "dangling-fact-id", "context": {"fact-ids": ["fact-1"]}, "record": {"status": "ready", "claims": [{"text": "Unsupported claim.", "fact-ids": ["fact-9"]}]}}

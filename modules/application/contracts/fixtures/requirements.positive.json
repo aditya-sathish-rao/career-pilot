@@ -1,0 +1,1 @@
+{"status": "ready", "items": [{"id": "req-1", "source-range": {"start": 0, "end": 24}, "text": "Experience with Rust", "required": true}, {"id": "req-2", "source-range": {"start": 25, "end": 40}, "text": "Nice to have Kubernetes", "required": false}]}

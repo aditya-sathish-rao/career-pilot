@@ -1,0 +1,1 @@
+{"context": {"fact-ids": ["fact-1"]}, "record": {"status": "ready", "claims": [{"text": "Shipped a Rust service in production.", "fact-ids": ["fact-1"]}]}}

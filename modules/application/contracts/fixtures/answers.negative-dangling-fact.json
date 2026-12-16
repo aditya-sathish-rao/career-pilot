@@ -1,0 +1,1 @@
+{"expected-code": "dangling-fact-id", "context": {"fact-ids": ["fact-1"]}, "record": {"status": "ready", "answers": [{"field-id": "field-1", "value": "Rust", "source": "fact-9", "owner-decision": "approved"}]}}

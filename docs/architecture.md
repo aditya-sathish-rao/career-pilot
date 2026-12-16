@@ -4,7 +4,7 @@
 
 ```text
 private profile + project evidence -> A search plan -> B Career-Ops scan
-  -> C local fit -> D local draft + upstream rendering -> E GPT quality review
+  -> C local fit -> D local draft + upstream rendering -> manual review queue (E deferred)
   -> F human review record -> G ntfy link -> private browser -> owner
 I coordinates these steps. J connects verified adapters and schedules one run.
 ```
@@ -26,15 +26,16 @@ Use stable provider and posting IDs. For missing IDs hash the canonical posting 
 | absent | found | New ID |
 | found | selected, skipped, held | Valid match |
 | selected | drafted, held | Evidence and PDF ready |
-| drafted | reviewed, held, selected | Pass, hold or bounded revision |
+| pending-owner | approved, rejected, selected, held | Owner decision on current digest, revision or invalidation |
+| drafted | pending-owner, reviewed, held, selected | Pass, hold or bounded revision |
 | reviewed | approved, rejected, selected, held | Owner decision, edit or invalidation |
 | approved | applied, held | Owner confirms submission or version changed |
 | held, skipped, rejected | found | Explicit reconsideration or relevant input change, preserve rejection until owner reopens |
 | applied | none | Never auto-reapply |
 
-Only the owner can approve, reject or confirm applied. A notification, GPT pass or agent changing a Kanban card cannot authorize submission. Recompute the digest before approval. On any change invalidate the review and requeue. Never mutate an approved version. A timeout after manual submission requires checking the employer confirmation before updating the tracker.
+Default to manual review. Complete drafts enter pending-owner with no judge verdict. Never switch modes automatically on a GPT failure. Bind the review mode into policy-version. Only the owner can approve, reject or confirm applied. A notification, GPT pass or agent changing a Kanban card cannot authorize submission. Recompute the digest before approval. On any change invalidate the review and requeue. Never mutate an approved version. A timeout after manual submission requires checking the employer confirmation before updating the tracker.
 
-I computes SHA-256 of UTF-8 JSON with recursively sorted object keys and preserved array order over {version:1,job,kit,evidence,policy-version}. Bind the exact rendered PDF bytes via pdf-sha256. Include all answers and final text. Store digest alongside GPT results locally, never trust a hash supplied by a model. Profile changes re-evaluate affected matches. Unrelated history remains intact.
+I computes SHA-256 of UTF-8 JSON with recursively sorted object keys and preserved array order over {version:1,job,kit,evidence,policy-version}. Bind the exact rendered PDF bytes via pdf-sha256. Include all answers and final text. Store digest alongside GPT results locally, never trust a hash supplied by a model. Profile changes re-evaluate affected matches. Wave 2 exception: the runner uses one whole-profile fingerprint, so any profile change re-evaluates scanned jobs and unrelated history does not remain intact; per-job dependency scoping is deferred to wave 3 as backlog task `wave3-profile-fingerprint`.
 
 ## Trust boundaries and operating limits
 

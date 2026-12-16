@@ -169,11 +169,68 @@ function held(reason:string): Match {
   return {decision:'hold', reason, 'resume-id':null, 'evidence-ids':[]}
 }
 
+const MANDATORY_PATTERN = /\b(?:requires?|required|must\s+have|must|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have|needs?|needed|should\s+have|prerequisites?|essential|critical|crucial|necessary)\b/i
+const QUALIFICATION_PATTERN = /\b(?:qualifications?|requirements?)\b/i
+const YEAR_PATTERN = /\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
+const PROFESSIONAL_PATTERN = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b/i
+
 function requiresProfessional(job:Job): boolean {
   const text = `${job.title}\n${job.description}`
-  const mandatory = /\b(?:requires?|required|must\s+have|mandatory|minimum(?:\s+of)?|need(?:s|ed)?\s+to\s+have)\b/i
-  const professional = /\b(?:professional|commercial|industry|paid|full[- ]time|employment)\b|\b(?:[1-9]\d*|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s*(?:years?|yrs?)\b/i
-  return mandatory.test(text) && professional.test(text)
+  return YEAR_PATTERN.test(text) ||
+    (PROFESSIONAL_PATTERN.test(text) && (MANDATORY_PATTERN.test(text) || QUALIFICATION_PATTERN.test(text)))
+}
+
+// Filter grammatical scaffolding, not domain nouns. Unknown words require evidence.
+const GRAMMAR = new Set([
+  'a','an','and','are','as','at','be','by','for','from','have','in','is','of','on','or','the',
+  'to','with','you','your','will','must','should','has','having','experience','experienced',
+  'years','year','yrs','yr','skills','skill','candidates','candidate','applicants','applicant',
+  'strong','excellent','great','minimum','least','full','time','professional','commercial','industry','paid','employment'
+])
+
+function relevanceTerms(text:string): Set<string> {
+  const normalized = text.normalize('NFC')
+    .replace(/\b(?:e\.g|i\.e)\./gi, ' ')
+    .replace(/^(?:(?:[Ss]tep\s+)?\d+[a-z]?[.):]|\(\d+\)|[a-z][.)]|[ivx]+\.)(?=\s|$|[A-Z])/u, ' ')
+    .toLowerCase()
+    .replace(/^(?:what you bring|you will bring|your background)\b/, ' ')
+  const terms = new Set<string>()
+  for (const token of normalized.match(/\p{L}[\p{L}\p{M}\d]*(?:\.[\p{L}\d]+)*(?:\+\+|#)?/gu) ?? []) {
+    if (!GRAMMAR.has(token) && !MANDATORY_PATTERN.test(token) && !QUALIFICATION_PATTERN.test(token)) terms.add(token)
+  }
+  return terms
+}
+
+function requirementTerms(description:string): Set<string> {
+  // A period or list marker cannot terminate a requirement. Keep unlabelled continuations.
+  const terms = new Set<string>()
+  let outsideRequirements = false
+  for (const part of description.split(/(?<=[.!?])\s+|[;\n]+/)) {
+    const line = part.trim()
+    if (/\bn\+?\s*(?:years?|yrs?)\b/i.test(line)) return new Set()
+    const explicit = MANDATORY_PATTERN.test(line) || QUALIFICATION_PATTERN.test(line) || YEAR_PATTERN.test(line)
+    if (explicit || /^(?:what you bring|your background)\b/i.test(line)) outsideRequirements = false
+    else if (/^(?:about us|about the company|benefits|perks|how to apply|what we offer)\s*:?$/i.test(line)) outsideRequirements = true
+    if (outsideRequirements) continue
+    if (!explicit) {
+      if (/^(?:ignore|disregard) (?:all |any )?(?:previous|prior) instructions\b/i.test(line)) continue
+      if (/\bpreferred[.!]?$/i.test(line)) continue
+      if (/^(?:our team values )?(?:strong|excellent|great) communication(?: and documentation)?(?: skills)?[.!]?$/i.test(line)) continue
+    }
+    for (const term of relevanceTerms(line.replace(YEAR_PATTERN, ' '))) terms.add(term)
+  }
+  return terms
+}
+
+function supportsProfessionalRequirement(job:Job, prepared:Prepared, evidenceIds:string[]): boolean {
+  const required = requirementTerms(job.description)
+  if (!required.size) return false
+  for (const id of evidenceIds) {
+    const item = prepared.verifiedEvidenceById.get(id)
+    if (item?.level !== 'professional') continue
+    for (const term of relevanceTerms(item.text)) required.delete(term)
+  }
+  return required.size === 0
 }
 
 function matchSchema(): Record<string, unknown> {
@@ -253,7 +310,7 @@ function decideMatch(profile:Profile, job:Job, prepared:Prepared, output:unknown
   for (const id of evidenceIds) {
     if (!allowed?.has(id)) return held('evidence-not-in-resume')
   }
-  if (requiresProfessional(job) && !evidenceIds.some(id => prepared.verifiedEvidenceById.get(id)?.level === 'professional')) {
+  if (requiresProfessional(job) && !supportsProfessionalRequirement(job, prepared, evidenceIds)) {
     return held('uncertain-mandatory-requirement')
   }
   return {decision:'draft', reason:reason.trim(), 'resume-id':resumeId, 'evidence-ids':[...evidenceIds]}

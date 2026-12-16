@@ -1,8 +1,22 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Event, Ports, State } from '../../contracts/v1.ts'
+import { ApplicationArtifactError, jobKey, readApplicationVersion } from './artifacts.ts'
+
+export {
+  ApplicationArtifactError,
+  applicationDigest,
+  applicationVersionDirectory,
+  canonicalJson,
+  jobKey,
+  parseApplicationRecord,
+  readApplicationVersion,
+  sha256Hex,
+  writeApplicationVersion,
+} from './artifacts.ts'
+export type { ApplicationRecord, ApplicationVersion } from './artifacts.ts'
 
 export type HistoryErrorCode =
   | 'history-unconfigured'
@@ -40,8 +54,8 @@ export type HistoryClock = () => Date | string | number
 
 export type HistoryOptions = {
   root: string
+  artifactsRoot?: string
   clock?: HistoryClock
-  freshDigest?: (jobId: string) => Promise<string> | string
   lockTimeoutMs?: number
   lockRetryMs?: number
 }
@@ -95,6 +109,7 @@ const STATES: readonly State[] = [
   'found',
   'selected',
   'drafted',
+  'pending-owner',
   'reviewed',
   'approved',
   'rejected',
@@ -126,14 +141,15 @@ const sameDigest: TransitionGuard = ({ current, event }) => {
   return event.digest === (current ? current.digest : null) ? null : 'stale-digest'
 }
 
-const changedDigest: TransitionGuard = ({ current, event }) => (
-  event.digest === (current ? current.digest : null) ? 'unchanged-version' : null
-)
+const changedDigest: TransitionGuard = ({ current, event }) => {
+  if (event.digest === null) return 'invalid-digest'
+  return event.digest === (current ? current.digest : null) ? 'unchanged-version' : null
+}
 
 const invalidatedReviewDigest: TransitionGuard = ({ current, event, source }) => {
   const currentDigest = current ? current.digest : null
+  if (event.digest === null) return 'invalid-digest'
   if (source === 'owner-cli') {
-    if (event.digest === null) return 'invalid-digest'
     return event.digest === currentDigest ? null : 'stale-digest'
   }
   return event.digest === currentDigest ? 'unchanged-version' : null
@@ -146,9 +162,14 @@ const TRANSITIONS: Record<string, TransitionRule> = {
   'found>held': { actor: 'runner', guard: requireNullDigest },
   'selected>drafted': { actor: 'runner', guard: requireDigest },
   'selected>held': { actor: 'runner', guard: always },
+  'drafted>pending-owner': { actor: 'runner', guard: sameDigest },
   'drafted>reviewed': { actor: 'runner', guard: sameDigest },
   'drafted>held': { actor: 'runner', guard: always },
   'drafted>selected': { actor: 'runner', guard: always },
+  'pending-owner>approved': { actor: 'owner', guard: sameDigest },
+  'pending-owner>rejected': { actor: 'owner', guard: sameDigest },
+  'pending-owner>selected': { actor: 'any', guard: invalidatedReviewDigest },
+  'pending-owner>held': { actor: 'runner', guard: changedDigest },
   'reviewed>approved': { actor: 'owner', guard: sameDigest },
   'reviewed>rejected': { actor: 'owner', guard: sameDigest },
   'reviewed>selected': { actor: 'any', guard: invalidatedReviewDigest },
@@ -281,11 +302,10 @@ const validateTransition = (current: Event | null, event: Event, source: Source)
 }
 
 const pendingFor = (event: Event): PendingNotice[] => {
-  if (event.to !== 'reviewed' || event.digest === null) return []
+  if ((event.to !== 'reviewed' && event.to !== 'pending-owner') || event.digest === null) return []
   return [{ digest: event.digest, 'queued-at': event.at }]
 }
 
-const jobKey = (jobId: string): string => createHash('sha256').update(jobId, 'utf8').digest('hex')
 
 const clockIso = (clock?: HistoryClock): string => {
   const value = clock ? clock() : new Date()
@@ -483,10 +503,12 @@ export function create(options: HistoryOptions): History {
   if (typeof root !== 'string' || root.length === 0 || !isAbsolute(root)) {
     throw new HistoryError('invalid-root')
   }
+  const artifactsRoot = options.artifactsRoot
+  if (artifactsRoot !== undefined && (typeof artifactsRoot !== 'string' || artifactsRoot.length === 0 || !isAbsolute(artifactsRoot))) {
+    throw new HistoryError('invalid-root')
+  }
   const clock = options.clock
   if (clock !== undefined && typeof clock !== 'function') throw new HistoryError('invalid-options')
-  const freshDigest = options.freshDigest
-  if (freshDigest !== undefined && typeof freshDigest !== 'function') throw new HistoryError('invalid-options')
   const lockTimeoutMs = options.lockTimeoutMs === undefined ? 5000 : options.lockTimeoutMs
   if (typeof lockTimeoutMs !== 'number' || !Number.isFinite(lockTimeoutMs) || lockTimeoutMs < 0) {
     throw new HistoryError('invalid-options')
@@ -572,15 +594,19 @@ export function create(options: HistoryOptions): History {
       }
       validateTransition(current, event, 'owner-cli')
       if (target === 'approved' || target === 'applied') {
-        if (typeof freshDigest !== 'function') throw new HistoryError('fresh-digest-unavailable')
-        let fresh: unknown
-        try {
-          fresh = await freshDigest(jobId)
-        } catch {
+        if (artifactsRoot === undefined || typeof event.digest !== 'string') {
           throw new HistoryError('fresh-digest-unavailable')
         }
-        if (typeof fresh !== 'string' || !DIGEST_RE.test(fresh)) throw new HistoryError('invalid-digest')
-        if (fresh !== event.digest) throw new HistoryError('stale-digest')
+        let version
+        try {
+          version = await readApplicationVersion(artifactsRoot, jobId, event.digest)
+        } catch (error) {
+          if (error instanceof ApplicationArtifactError && error.code === 'artifact-pdf-mismatch') {
+            throw new HistoryError('stale-digest')
+          }
+          throw new HistoryError('fresh-digest-unavailable')
+        }
+        if (version.digest !== event.digest) throw new HistoryError('stale-digest')
       }
       await commitEvent(root, key, record, event, 'owner-cli')
       return { ...event }

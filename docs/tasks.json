@@ -7,6 +7,6 @@
   ["F","Approval history",[],["history"],"append","latest"],
   ["G","Phone notifications",[],["phone"],"notify"],
   ["H","Compatibility probe",[],["compat"]],
-  ["I","Offline integration",["A","B","C","D","E","F","G"],["runner"]],
+  ["I","Offline integration",["A","B","C","D","F","G"],["runner"]],
   ["J","Local deployment",["H","I"],["deployment"]]
 ]

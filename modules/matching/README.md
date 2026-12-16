@@ -13,7 +13,18 @@ Exports `match(profile, job, local)` from `index.ts` and `createLocal(options)`.
 
 It returns `hold` for malformed output, invented or ineligible resume and evidence IDs, evidence
 outside the chosen resume, or a mandatory professional-experience requirement that cited evidence
-does not support at the `professional` level. Operational model errors other than invalid output
+does not support. Project and learning evidence never satisfy a mandatory professional
+requirement. The guard checks coverage across cited professional records only.
+It keeps unlabelled lines and bullet continuations by default, even after periods. Explicit
+company and benefits sections are excluded until another requirement begins. Grammar and
+list formatting are discarded while domain words and names like C++, C# and Node.js remain.
+No usable terms or an uncovered term produces `uncertain-mandatory-requirement`.
+
+This is a conservative word-coverage check. Unstructured prose and synonyms can cause holds.
+A draft still needs owner review for meaning, negation, dates, years of experience and whether
+the terms describe the same work. Shared words cannot establish these facts.
+
+Operational model errors other than invalid output
 propagate with a short `code`.
 
 ## Local model
@@ -37,3 +48,13 @@ Error codes: `local-model-missing`, `local-fetch-missing`, `local-endpoint-rejec
 `local-options-invalid`, `local-task-rejected`, `local-unavailable`, `local-timeout`,
 `local-invalid-response`, `local-invalid-input`. No cloud fallback and no credentials are used.
 Development tests inject fake fetch transports only.
+
+Matching tests include the regressions where unrelated professional work, including systems
+administration, numeric tokens, lowercase technology names without a matching skill, generic job
+titles such as Backend Engineer, generic agile or collaborative prose, healthcare, and generic
+project, team, customer, product, data, leading, testing or contract boilerplate, must hold for a
+mandatory professional requirement; qualification headers and bare year expectations trigger the
+guard; generic communication and documentation prose must not satisfy a Kubernetes requirement
+while verified professional Kubernetes evidence does when a Kubernetes skill is eligible; an empty
+skill vocabulary and a generic requirement without technology terms hold closed; and relevant
+professional Rust evidence drafts when the requirement names Rust.

@@ -29,7 +29,7 @@ the owner reviewed this digest and the current inputs still match it.
 - `assertApprovable(view)` returns normally when `ready`; otherwise it
   throws an error with `code: 'stale-digest'`. A stale preview may be
   displayed but can never authorize an approval.
-- Invalid kits throw `code: 'invalid-kit'`.
+- Invalid kits, current state or view objects throw `code: 'invalid-kit'`.
 
 ## Escaping
 

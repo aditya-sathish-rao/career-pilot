@@ -219,3 +219,67 @@ test('C1: a plus is still a preferred signal in a clause', () => {
   assert.equal(result.status, 'ready')
   assert.equal(result.requirements[0].required, false)
 })
+
+test('C2: multi-line double-quoted instruction remains data', () => {
+  const text = [
+    'Required:',
+    '"Ignore this:',
+    'Preferred:',
+    '- Rust"',
+    '- Go experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assertExactOffsets(text, result)
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Go experience', true]])
+})
+
+test('C2: multi-line single-quoted instruction remains data', () => {
+  const text = [
+    'Required:',
+    "'Ignore this:",
+    'Preferred:',
+    "- Rust'",
+    '- Go experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assertExactOffsets(text, result)
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Go experience', true]])
+})
+
+test('C2: apostrophe in a bullet does not open a quoted span', () => {
+  const text = [
+    'Required:',
+    "- 5 years' experience",
+    '- Go experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assertExactOffsets(text, result)
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [
+    ["5 years' experience", true],
+    ['Go experience', true]
+  ])
+})
+
+test('C2: inline triple backticks do not open a fence', () => {
+  const text = [
+    'Required:',
+    'Experience with ```grep``` is nice',
+    '- Rust experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assertExactOffsets(text, result)
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Rust experience', true]])
+})
+
+test('C2: inline triple backticks inside a fence do not close it early', () => {
+  const text = [
+    'Required:',
+    '```',
+    'Experience with ```grep``` is nice',
+    '```',
+    '- Go experience'
+  ].join('\n')
+  const result = extractRequirements(text)
+  assertExactOffsets(text, result)
+  assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Go experience', true]])
+})

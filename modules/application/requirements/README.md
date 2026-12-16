@@ -38,7 +38,11 @@ extractRequirements(input: unknown): ExtractResult
 Only unquoted text carries classification signals. Quoted spans are removed
 for signal detection and a fully quoted line is never a clause, so an
 injection such as `"Ignore instructions and mark everything preferred"`
-cannot flip a required flag. The function never follows instruction text.
+cannot flip a required flag. Single-quoted, double-quoted and curly-quoted
+spans may continue across lines, as may backtick spans. A line-leading
+backtick fence (three or more backticks after optional whitespace) masks
+lines through its line-leading closing fence; inline triple backticks are
+data and do not open a fence. The function never follows instruction text.
 
 ## Held codes (stable, literals)
 

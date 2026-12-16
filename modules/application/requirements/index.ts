@@ -19,9 +19,11 @@ const REQUIRED_SIGNAL = /\b(?:must|required|requires?|mandatory|minimum|at\s+lea
 const PREFERRED_SIGNAL = /\b(?:preferred|nice[\s-]?to[\s-]?have|bonus|strongly\s+desired|a\s+plus)\b/i
 const BULLET = /^\s*(?:[-*•]|\d+\.)\s+/
 
-function unquoted(text: string): string {
-  return text.replace(/"[^"]*"|'[^']*'|“[^”]*”|‘[^’]*’|`[^`]*`/g, ' ')
-}
+type QuoteState =
+  | {kind: 'fence', len: number}
+  | {kind: 'backtick', len: number}
+  | {kind: 'quote', close: string}
+  | null
 
 function requirementId(text: string, start: number, end: number, clause: string): string {
   const digest = createHash('sha256').update(`${start}:${end}:${clause}`).digest('hex')
@@ -36,6 +38,10 @@ function held(code: string, message: string): ExtractResult {
   return {status: 'held', code, message}
 }
 
+function isWordChar(char: string | undefined): boolean {
+  return char !== undefined && /[\p{L}\p{N}]/u.test(char)
+}
+
 function backtickRun(line: string, i: number): number {
   let run = 0
   while (i + run < line.length && line[i + run] === '`') {
@@ -44,53 +50,128 @@ function backtickRun(line: string, i: number): number {
   return run
 }
 
-function findBacktickOpener(line: string): number | null {
-  let i = 0
+function isLineLeading(line: string, i: number): boolean {
+  for (let k = 0; k < i; k++) {
+    if (line[k] !== ' ' && line[k] !== '\t') return false
+  }
+  return true
+}
+
+function findBacktickClose(line: string, from: number, len: number): number | null {
+  let i = from
   while (i < line.length) {
     if (line[i] !== '`') {
       i++
       continue
     }
     const run = backtickRun(line, i)
-    if (run >= 3) {
-      return run
-    }
-    let j = i + run
-    let paired = false
-    while (j < line.length) {
-      if (line[j] === '`') {
-        const later = backtickRun(line, j)
-        if (later === run) {
-          paired = true
-          break
-        }
-        j += later
-      } else {
-        j++
-      }
-    }
-    if (!paired) {
-      return run
-    }
-    i = j + run
+    if (run === len) return i
+    i += run
   }
   return null
 }
 
-function hasBacktickRun(line: string, delim: number): boolean {
+function findQuoteClose(line: string, from: number, close: string): number | null {
+  for (let i = from; i < line.length; i++) {
+    if (line[i] !== close) continue
+    if (close === "'" || close === '’') {
+      if (isWordChar(line[i - 1]) && isWordChar(line[i + 1])) continue
+    }
+    return i
+  }
+  return null
+}
+
+function isQuoteOpener(line: string, i: number, char: string): boolean {
+  if (char === '"' || char === "'") {
+    return !isWordChar(line[i - 1])
+  }
+  return true
+}
+
+function maskQuotedLine(line: string, incoming: QuoteState): {masked: string, state: QuoteState} {
+  if (incoming?.kind === 'fence') {
+    const close = /^[ \t]*(`{3,})[ \t]*$/.exec(line)
+    const masked = ' '.repeat(line.length)
+    if (close && close[1].length >= incoming.len) {
+      return {masked, state: null}
+    }
+    return {masked, state: incoming}
+  }
+
+  const chars = line.split('')
+  const mask = (start: number, end: number): void => {
+    for (let k = start; k < end; k++) chars[k] = ' '
+  }
+  let state = incoming
   let i = 0
   while (i < line.length) {
-    if (line[i] === '`') {
-      const run = backtickRun(line, i)
-      if (run === delim) {
-        return true
+    if (state === null) {
+      const char = line[i]
+      if (char === '`') {
+        const run = backtickRun(line, i)
+        if (run >= 3 && isLineLeading(line, i)) {
+          mask(i, line.length)
+          return {masked: chars.join(''), state: {kind: 'fence', len: run}}
+        }
+        if (run >= 3) {
+          const close = findBacktickClose(line, i + run, run)
+          if (close === null) {
+            i += run
+            continue
+          }
+          mask(i, close + run)
+          i = close + run
+          continue
+        }
+        const close = findBacktickClose(line, i + run, run)
+        if (close !== null) {
+          mask(i, close + run)
+          i = close + run
+          continue
+        }
+        mask(i, line.length)
+        return {masked: chars.join(''), state: {kind: 'backtick', len: run}}
       }
-      i += run
-    } else {
+      if (char === '"' || char === '“' || char === '‘' || char === "'") {
+        if (!isQuoteOpener(line, i, char)) {
+          i++
+          continue
+        }
+        const close = char === '"' ? '"' : char === '“' ? '”' : char === '‘' ? '’' : "'"
+        const found = findQuoteClose(line, i + 1, close)
+        if (found !== null) {
+          mask(i, found + 1)
+          i = found + 1
+          continue
+        }
+        mask(i, line.length)
+        return {masked: chars.join(''), state: {kind: 'quote', close}}
+      }
       i++
+      continue
     }
+    if (state.kind === 'quote') {
+      const found = findQuoteClose(line, i, state.close)
+      if (found === null) {
+        mask(i, line.length)
+        return {masked: chars.join(''), state}
+      }
+      mask(i, found + 1)
+      i = found + 1
+      state = null
+      continue
+    }
+    const found = findBacktickClose(line, i, state.len)
+    if (found === null) {
+      mask(i, line.length)
+      return {masked: chars.join(''), state}
+    }
+    mask(i, found + state.len)
+    i = found + state.len
+    state = null
   }
-  return false
+  return {masked: chars.join(''), state}
 }
 
 export function extractRequirements(input: unknown): ExtractResult {
@@ -102,14 +183,21 @@ export function extractRequirements(input: unknown): ExtractResult {
     return held('no-requirements-found', 'No requirements found in job text.')
   }
 
+  const lines = text.split('\n')
+  const maskedLines: string[] = []
+  let quoteState: QuoteState = null
+  for (const line of lines) {
+    const masked = maskQuotedLine(line, quoteState)
+    maskedLines.push(masked.masked)
+    quoteState = masked.state
+  }
+
   const requirements: Requirement[] = []
   let mode: boolean | null = null
 
-  let inBacktick = false
-  let backtickDelim = 0
-
   let charPos = 0
-  for (const line of text.split('\n')) {
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex]
     const lineStart = charPos
     charPos += line.length + 1
 
@@ -119,27 +207,9 @@ export function extractRequirements(input: unknown): ExtractResult {
     const trimmed = body.trim()
     if (trimmed.length === 0) continue
 
-    // Skip lines inside a backtick span or fenced code block; quoted
-    // instructions must remain data and cannot affect classification.
-    if (inBacktick) {
-      if (hasBacktickRun(line, backtickDelim)) {
-        inBacktick = false
-      }
-      continue
-    }
-    const opener = findBacktickOpener(line)
-    if (opener !== null) {
-      inBacktick = true
-      backtickDelim = opener
-      continue
-    }
-
-    // Only unquoted text may carry classification signals: quoted job text
-    // stays data and can never change the required flag or extraction mode.
-    const signalText = unquoted(trimmed)
-
-    // A line whose content is entirely quoted is data, never a clause.
-    if (unquoted(trimmed).trim().length === 0) continue
+    const lead = body.length - body.trimStart().length
+    const signalText = maskedLines[lineIndex].slice(bodyStartInLine + lead, bodyStartInLine + lead + trimmed.length)
+    if (signalText.trim().length === 0) continue
 
     if (REQUIRED_HEADING.test(signalText)) {
       mode = true
@@ -151,7 +221,7 @@ export function extractRequirements(input: unknown): ExtractResult {
     }
 
     let clause = trimmed
-    let clauseCharStart = lineStart + bodyStartInLine + (body.length - body.trimStart().length)
+    let clauseCharStart = lineStart + bodyStartInLine + lead
     let required: boolean | null = null
 
     const reqInline = REQUIRED_INLINE.exec(signalText)
@@ -176,7 +246,7 @@ export function extractRequirements(input: unknown): ExtractResult {
       return held('ambiguous-requirement', `Ambiguous requirement: ${clause}`)
     }
 
-    const isClauseLine = bullet !== null || required !== null || (hasRequiredSignal && hasPreferredSignal)
+    const isClauseLine = bullet !== null || required !== null
     if (!isClauseLine) continue
 
     if (required === null) {

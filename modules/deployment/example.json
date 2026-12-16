@@ -1,0 +1,10 @@
+{
+  "review": "manual",
+  "model": "qwen3.5:4b",
+  "flags": {
+    "native": true,
+    "local": true,
+    "render": true,
+    "notify": false
+  }
+}

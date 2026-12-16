@@ -26,6 +26,21 @@ export function samplePdf(input:RenderInput) {
   section('COVER LETTER',input.letter.map(c=>c.text))
   section('APPLICATION ANSWERS',input.answers.flatMap(a=>[a.question,a.answer?.text??'Unanswered']))
   line('Offline fixture   /   For review only',65,10,false,accent)
+  return documentBytes(content)
+}
+
+export function sampleResume(lines:string[]) {
+  if (lines.length>12) throw Error('fixture-layout')
+  let content='0.02 0.39 0.36 rg 48 726 516 3 re f\n'
+  for (const [i,line] of lines.entries()) {
+    if (!/^[a-zA-Z0-9 .,!?-]{1,68}$/.test(line)) throw Error('fixture-layout')
+    const font=['/F2 22','/F1 16','/F2 13'][i]??'/F1 12'
+    content+='0.09 0.16 0.23 rg BT '+font+' Tf 48 '+(680-i*38)+' Td ('+line+') Tj ET\n'
+  }
+  return documentBytes(content)
+}
+
+function documentBytes(content:string) {
   const objects=[
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',

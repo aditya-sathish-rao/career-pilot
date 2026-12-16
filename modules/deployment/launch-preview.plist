@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.career-pilot.preview</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/REPLACE/absolute/path/to/node</string>
+    <string>/REPLACE/absolute/path/to/career-pilot/modules/deployment/run.mjs</string>
+    <string>--dry-run</string>
+  </array>
+  <key>WorkingDirectory</key><string>/REPLACE/absolute/path/to/career-pilot</string>
+  <key>RunAtLoad</key><false/>
+  <key>KeepAlive</key><false/>
+  <key>Disabled</key><true/>
+</dict>
+</plist>

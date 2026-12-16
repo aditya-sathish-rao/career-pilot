@@ -3,8 +3,9 @@
 // Pure mapping over injected provider readers. No filesystem, network, model
 // or renderer is used here; the desktop session builder injects those and
 // consumes these outcomes. Untrusted provider rows are validated at this
-// boundary. A failed scan never retires unseen jobs: only 'ok' and
-// 'ok-empty' outcomes may retire unseen jobs (see retiresUnseenJobs).
+// boundary. A failed scan never retires unseen jobs: only clean 'ok' and
+// 'ok-empty' outcomes (no dropped rows) may retire unseen jobs (see
+// retiresUnseenJobs).
 
 export type ProviderId = 'greenhouse' | 'lever' | 'ashby'
 
@@ -130,9 +131,9 @@ function extractRows(raw: unknown): unknown[] | null {
 }
 
 export function retiresUnseenJobs(outcome: SourceOutcome): boolean {
-  // Only a completed successful scan (even an empty one) may retire unseen
-  // jobs. Timeouts and errors never do.
-  return outcome.status === 'ok' || outcome.status === 'ok-empty'
+  // Only a completed clean successful scan (even an empty one) may retire
+  // unseen jobs. Timeouts, errors and scans that dropped rows never do.
+  return (outcome.status === 'ok' || outcome.status === 'ok-empty') && outcome['dropped-rows'] === 0
 }
 
 export function successfulJobs(outcome: SourceOutcome): Job[] {
@@ -187,7 +188,10 @@ async function readOne(
       jobs.push(normalized)
     }
     if (jobs.length === 0) {
-      return {provider, board, status: 'ok-empty', jobs: [], 'dropped-rows': dropped, 'scanned-at': scannedAt}
+      if (rows.length > 0) {
+        return fail(provider, 'error', 'all-rows-invalid', `all ${rows.length} provider rows were invalid`)
+      }
+      return {provider, board, status: 'ok-empty', jobs: [], 'dropped-rows': 0, 'scanned-at': scannedAt}
     }
     return {provider, board, status: 'ok', jobs, 'dropped-rows': dropped, 'scanned-at': scannedAt}
   } catch (error) {

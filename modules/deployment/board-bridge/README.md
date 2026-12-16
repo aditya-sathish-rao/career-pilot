@@ -35,10 +35,10 @@ Each board yields exactly one `SourceOutcome`, in request order:
 
 | `status` | Meaning | `retiresUnseenJobs` |
 | --- | --- | --- |
-| `ok` | Successful scan with jobs in `jobs`. | true |
-| `ok-empty` | Successful scan with zero jobs. Distinct from a timeout. | true |
+| `ok` | Successful scan with jobs in `jobs`. | true only when `dropped-rows === 0` |
+| `ok-empty` | Successful scan with zero rows. Distinct from a timeout. | true |
 | `timeout` | Reader timed out (or hung past `timeoutMs`). `error.code` is `timeout`. | false |
-| `error` | Any other per-board failure: `missing-reader`, `unsupported-provider`, `invalid-result`, or the reader error's `code` (`board-error` when absent). | false |
+| `error` | Any other per-board failure: `missing-reader`, `unsupported-provider`, `invalid-result`, `all-rows-invalid`, or the reader error's `code` (`board-error` when absent). | false |
 
 A failed scan never retires unseen jobs. `BoardReadResult`:
 
@@ -46,7 +46,8 @@ A failed scan never retires unseen jobs. `BoardReadResult`:
   completion order.
 - `jobs`: flattened jobs from successful boards only, each carrying
   `'source-provider'` and `'source-board'`.
-- `'partial-coverage'`: true when any board is `timeout` or `error`.
+- `'partial-coverage'`: true when any board does not retire unseen jobs
+  (`timeout`, `error`, or an `ok` scan with dropped rows).
 - `'scanned-at'`: the injected clock's ISO timestamp for this scan.
 
 ## Boundary rules
@@ -54,7 +55,10 @@ A failed scan never retires unseen jobs. `BoardReadResult`:
 - Provider output is untrusted. Every row is validated: non-empty `id`,
   `company`, `title` and `description`, and an `https:` URL with no
   credentials. Invalid rows and in-board duplicates are dropped and counted
-  in `'dropped-rows'`; they never become jobs.
+  in `'dropped-rows'`; they never become jobs. A non-empty result whose rows
+  are all invalid is an `error` outcome with code `all-rows-invalid`, not
+  `ok-empty`. A scan that dropped any rows does not retire unseen jobs and
+  marks `partial-coverage`.
 - Per-board failures are outcomes, not throws, so one board cannot hide or
   corrupt the others. Only malformed top-level arguments throw (coded
   `invalid-boards`, `invalid-readers`, `invalid-clock`, `invalid-timeout`).

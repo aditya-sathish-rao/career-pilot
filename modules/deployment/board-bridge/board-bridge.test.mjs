@@ -133,6 +133,52 @@ test('untrusted rows are validated at the boundary; malformed rows are dropped, 
   assert.equal(out.results[0]['dropped-rows'], 5)
 })
 
+test('only clean successful scans retire unseen jobs; all-invalid rows are an error', async () => {
+  const cases = [
+    {
+      name: 'all rows invalid',
+      rows: [{id: 'a', company: 'A', title: 'T', url: 'http://x', description: 'D'}],
+      status: 'error',
+      code: 'all-rows-invalid',
+      retires: false,
+      partial: true,
+      dropped: 0,
+      jobs: [],
+    },
+    {
+      name: 'some rows dropped',
+      rows: [job('good:1'), job('bad:url', {url: 'http://x'})],
+      status: 'ok',
+      retires: false,
+      partial: true,
+      dropped: 1,
+      jobs: ['good:1'],
+    },
+    {
+      name: 'genuinely empty',
+      rows: [],
+      status: 'ok-empty',
+      retires: true,
+      partial: false,
+      dropped: 0,
+      jobs: [],
+    },
+  ]
+  for (const testCase of cases) {
+    const out = await readBoards({
+      boards: [boards[0]], clock,
+      readers: readers({g: async () => testCase.rows, l: async () => [], a: async () => []}),
+    })
+    const outcome = out.results[0]
+    assert.equal(outcome.status, testCase.status, testCase.name)
+    if (testCase.code) assert.equal(outcome.error.code, testCase.code, testCase.name)
+    assert.equal(outcome['dropped-rows'], testCase.dropped, testCase.name)
+    assert.equal(retiresUnseenJobs(outcome), testCase.retires, testCase.name)
+    assert.equal(out['partial-coverage'], testCase.partial, testCase.name)
+    assert.deepEqual(out.jobs.map(j => j.id), testCase.jobs, testCase.name)
+  }
+})
+
 test('url alias fallback skips invalid candidates and uses the first valid url', async () => {
   const out = await readBoards({
     boards: [boards[0]], clock,

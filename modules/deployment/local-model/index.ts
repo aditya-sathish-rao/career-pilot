@@ -136,9 +136,20 @@ function parseResponse(raw: unknown, endpoint: string, maxResponseBytes: number)
   if (!isRecord(raw)) fail('invalid-response')
 
   // Reject any redirect: never followed, whatever the destination.
-  const status = typeof raw.status === 'number' ? raw.status : undefined
-  if (status !== undefined && (!Number.isFinite(status) || !Number.isInteger(status))) fail('invalid-response')
-  const headers = isRecord(raw.headers) ? raw.headers : {}
+  let status: number | undefined
+  if (raw.status !== undefined) {
+    if (typeof raw.status !== 'number' || !Number.isFinite(raw.status) || !Number.isInteger(raw.status)) {
+      fail('invalid-response')
+    }
+    status = raw.status
+  }
+  let headers: Record<string, unknown> = {}
+  if (raw.headers !== undefined) {
+    if (!isRecord(raw.headers)) fail('invalid-response')
+    headers = raw.headers
+  }
+  if (raw.url !== undefined && typeof raw.url !== 'string') fail('invalid-response')
+  if (raw.error !== undefined && raw.error !== null && typeof raw.error !== 'string') fail('invalid-response')
   const location = raw.location ?? headers.location ?? headers.Location
   if ((status !== undefined && status >= 300 && status < 400) || location !== undefined || raw.redirect !== undefined) {
     fail('redirect-rejected')
@@ -189,7 +200,6 @@ export function createLocal(options: LocalOptions): LocalHandle {
   const clock = options.clock
   const ledgerPath = join(root, 'local-model.json')
 
-  const counts = {calls: 0, completed: 0, held: 0, aborted: 0}
   const queue: Job[] = []
   let active = false
 
@@ -221,14 +231,10 @@ export function createLocal(options: LocalOptions): LocalHandle {
     job.settled = true
     const at = clock().toISOString()
     if (error) {
-      if (error.code === 'aborted') counts.aborted++
-      counts.held++
       try { record('held', error.code, at) } catch { /* ledger failure must not mask the original code */ }
       job.reject(error)
     } else {
-      counts.completed++
       try { record('completed', null, at) } catch (recordError) {
-        counts.held++
         job.reject(recordError instanceof LocalModelError ? recordError : new LocalModelError('ledger-unavailable'))
         return
       }
@@ -299,7 +305,6 @@ export function createLocal(options: LocalOptions): LocalHandle {
 
   function generateLocal(request: LocalRequest, signal?: AbortSignal): Promise<LocalResult> {
     return new Promise<LocalResult>((resolve, reject) => {
-      counts.calls++
       try {
         if (!request || typeof request !== 'object' || typeof request.prompt !== 'string' ||
             !request.prompt.trim() || Buffer.byteLength(request.prompt, 'utf8') > maxRequestBytes ||
@@ -330,8 +335,6 @@ export function createLocal(options: LocalOptions): LocalHandle {
         pump()
       } catch (error) {
         const codeValue = error instanceof LocalModelError ? error : new LocalModelError('invalid-request')
-        counts.held++
-        if (codeValue.code === 'aborted') counts.aborted++
         try { record('held', codeValue.code, clock().toISOString()) } catch { /* keep original code */ }
         reject(codeValue)
       }

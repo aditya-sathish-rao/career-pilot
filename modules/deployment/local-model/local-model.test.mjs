@@ -169,6 +169,19 @@ test('rejects non-finite status and treats explicit null error as no error', asy
   assert.equal((await nullError.local.generateLocal({prompt: 'hi'})).text, 'hello')
 })
 
+test('rejects present response fields with wrong types as invalid-response', async () => {
+  for (const malformed of [
+    {status: '302', text: 'x'},
+    {status: '500', text: 'Internal Server Error'},
+    {status: 200, url: new URL('http://evil.invalid/'), text: 'ok'},
+    {status: 200, headers: 'location: http://evil.invalid/', text: 'ok'},
+    {status: 200, error: {message: 'oom'}, text: 'partial'},
+  ]) {
+    const {local} = setup(() => Promise.resolve(malformed))
+    assert.equal(await code(local.generateLocal({prompt: 'hi'})), 'invalid-response')
+  }
+})
+
 // C4: bounds, timeout, hold on failure, no fallback, deterministic replay
 test('bounds response size and time with stable codes and holds on failure', async () => {
   const big = setup(() => Promise.resolve('x'.repeat(100)), {maxResponseBytes: 10})

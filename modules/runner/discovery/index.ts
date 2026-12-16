@@ -40,17 +40,25 @@ export function create(options:Options) {
     if (!plan.titles.length && !plan.keywords.length) return []
     const native=await options.nativeScan(plan)
     if (!search && !collect) return native.jobs
-    const state=readState<State>(path,{pending:{},origins:{}})
-    const dismissed=options.dismissed?.()??new Set<string>()
-    for (const key of dismissed) delete state.pending[key]
-    const leads=new Map<string,Lead>()
+    let state:State
+    let dismissed:Set<string>
+    try {
+      state=readState<State>(path,{pending:{},origins:{}})
+      if (!state.pending || !state.origins) throw Error('invalid-discovery-state')
+      dismissed=options.dismissed?.()??new Set<string>()
+      for (const key of dismissed) delete state.pending[key]
+    } catch {
+      counts.unavailable++
+      return native.jobs
+    }
+    const leads=new Map<string,Lead[]>()
     async function gather(fetch:()=>Promise<Lead[]>,source?:string) {
       try {
         for (const row of await fetch()) {
           const lead=cleanLead(row,source??row.source??'manual',clock())
           if (!lead) continue
           const key=leadKey(lead)
-          if (!dismissed.has(key)) leads.set(key,lead)
+          if (!dismissed.has(key)) leads.set(key,[...leads.get(key)??[],lead])
         }
       } catch { counts.unavailable++ }
     }
@@ -66,7 +74,8 @@ export function create(options:Options) {
       await gather(()=>search(request),'exa')
     }
     const verified:{key:string,lead:Lead,job:Job,board?:Board}[]=[]
-    for (const [key,lead] of leads) {
+    for (const [key,sources] of leads) {
+      const lead=sources[0]
       try {
         const result=await options.confirmPosting(structuredClone(lead))
         if (result?.verified===true && result.open===false) {
@@ -92,11 +101,13 @@ export function create(options:Options) {
     counts.additions=jobs.filter(j=>!nativeIds.has(j.id)).length
     counts.duplicates=records.filter(j=>ids.has(j.id)).length-jobs.length
     counts['confirmed-jobs']=jobs.length
-    for (const {key,job,lead,board} of verified) {
+    for (const {key,job,board} of verified) {
       if (!ids.has(job.id)) continue
       delete state.pending[key]
       const origins=state.origins['job:'+job.id]??=[]
-      if (!origins.some(item=>item.source===lead.source && item['source-url']===lead['source-url'])) origins.push(lead)
+      for (const lead of leads.get(key)??[]) {
+        if (!origins.some(item=>item.source===lead.source && item['source-url']===lead['source-url'])) origins.push(lead)
+      }
       if (board && board.company===job.company && board.url===job.url) {
         const proposal=proposeBoard(board,[...tracked,...proposals],exclusions)
         if (proposal) proposals.push(proposal)

@@ -93,3 +93,29 @@ test('dismissal hides old leads and later official confirmation promotes once',a
   assert.deepEqual(await c.scan(plan),[job])
   assert.equal(c.report().leads.length,0)
 })
+test('retain both sources when social and web share a destination and recheck cached leads',async()=>{
+  const root=fresh()
+  let open=true
+  const options={root,clock,queries,nativeScan:async()=>({jobs:[]}),
+    collect:async()=>[{...mirror,source:'github'}],search:async()=>[mirror],
+    confirmPosting:async()=>({...confirm(job),open})}
+  assert.deepEqual(await create(options).scan(plan),[job])
+  const {readFileSync}=await import('node:fs')
+  const {origins}=JSON.parse(readFileSync(join(root,'discovery.json')))
+  assert.deepEqual(origins['job:'+job.id].map(l=>l.source).sort(),['exa','github'])
+  open=false
+  assert.deepEqual(await create(options).scan(plan),[])
+})
+test('missing optional state access preserves native jobs and makes no paid calls',async()=>{
+  let calls=0
+  const scanner=create({root:fresh(),clock,nativeScan:async()=>({jobs:[job]}),
+    dismissed:()=>{throw Error('unavailable')},search:async()=>{calls++;return []},confirmPosting:async()=>null})
+  assert.deepEqual(await scanner.scan(plan),[job])
+  assert.equal(calls,0)
+})
+test('broad query remains eligible alongside covered board and inactive skill',async()=>{
+  const seen=[]
+  await create({root:fresh(),clock,nativeScan:async()=>({jobs:[],outcomes:{'lever:example':'success'}}),
+    queries:[...queries,{query:'Rust'},{query:'Python'}],search:async query=>{seen.push(query);return []},confirmPosting:async()=>null}).scan(plan)
+  assert.deepEqual(seen,[{query:'Rust'}])
+})

@@ -13,13 +13,19 @@ temporary `root`.
 
 `request` is `{prompt, model?, endpoint?}`. The `client` receives
 `{prompt, model, endpoint}` and an `AbortSignal` and resolves with a string or
-`{status?, text|response|output|body?, headers?, location?, url?}`.
+`{status?, text|response|output|body?, error?, headers?, location?, redirect?, url?}`.
+Present fields of the wrong type, a non-finite or non-integer `status`, or a
+missing text body reject as `invalid-response`; explicit `error: null` means no
+error.
 
 Only loopback endpoints are accepted: `localhost`, `127.0.0.1`, `::1` over
 `http:`/`https:`, without credentials. Defaults: endpoint
 `http://127.0.0.1:11434/api/generate`, 30 s timeout, 256 KiB response cap,
 64 KiB request cap. When no `client` is given, a loopback `fetch` transport is
-used with `redirect: 'error'`; it is never exercised against a live server.
+used with `redirect: 'error'` and streams the body under the response cap. A
+JSON `{response}` envelope supplies the text, a non-empty JSON `{error}`
+rejects as `local-unavailable`, and any other body is returned as raw text. It
+is never exercised against a live server.
 
 ## Behavior
 

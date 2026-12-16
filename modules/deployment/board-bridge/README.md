@@ -18,11 +18,11 @@ successfulJobs(outcome) -> Job[]
 
 - `boards`: `[{provider, board, company?}]` in request order. `provider` is
   `'greenhouse'`, `'lever'` or `'ashby'`; `board` is the board slug.
-- `readers`: one async reader per provider, `(request, {signal}) => unknown`.
-  A reader returns a job list, or `{jobs: [...]}`. Rows use the desktop
-  Opening shape (`id`, `company`, `title`, `url`, `description`); common
-  provider aliases (`posting_id`, `hostedUrl`, `descriptionPlain`, `content`)
-  are accepted and normalized.
+- `readers`: one reader per provider, `(request, {signal}) => unknown`. The
+  reader may return a value directly or a promise. It returns a job list, or
+  `{jobs: [...]}`. Rows use the desktop Opening shape (`id`, `company`,
+  `title`, `url`, `description`); common provider aliases (`posting_id`,
+  `hostedUrl`, `descriptionPlain`, `content`) are accepted and normalized.
 - `clock`: injected clock, defaults to `new Date()`. One scan timestamp is
   taken for the whole call, so replay with the same clock is deterministic.
 - `timeoutMs`: optional per-board bound. A reader that does not settle in

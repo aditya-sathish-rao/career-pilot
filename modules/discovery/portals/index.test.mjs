@@ -19,3 +19,7 @@ test('one verified board only, preserve aliases and exclusions',()=>{
   for(const change of [{verified:false},{provider:'custom'},{url:'https://boards.greenhouse.io/sol/jobs/1'}])
     assert.equal(proposeBoard({...board,...change},[],[]),undefined)
 })
+test('Career-Ops resolver vendor gh and canonical provider agree',()=>{
+  assert.equal(boardKey('gh','Luna'),'greenhouse:luna')
+  assert.equal(boardKey('fake','Luna'),undefined)
+})

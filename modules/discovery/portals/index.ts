@@ -1,5 +1,5 @@
 const providers=new Map([
-  ['greenhouse','greenhouse'],['boards.greenhouse.io','greenhouse'],['job-boards.greenhouse.io','greenhouse'],
+  ['gh','greenhouse'],['greenhouse','greenhouse'],['boards.greenhouse.io','greenhouse'],['job-boards.greenhouse.io','greenhouse'],
   ['ashby','ashby'],['jobs.ashbyhq.com','ashby'],['lever','lever'],['jobs.lever.co','lever']
 ])
 export type Board={provider:string,'board-id':string,company:string,verified:boolean,aliases?:string[],url:string}

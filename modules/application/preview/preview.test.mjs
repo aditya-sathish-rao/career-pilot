@@ -73,7 +73,11 @@ test('C2: listing markup is escaped, never live markup or split columns', () => 
       'answers': [{'field': 'q', 'value': raw}]
     })
     const view = showKit(kit, current())
-    assert.ok(view.html.includes(escaped), `escaped form should appear for: ${raw}`)
+    const occurrences = view.html.split(escaped).length - 1
+    assert.equal(occurrences, 5, `escaped form should appear once per listing field: ${raw}`)
+    if (raw !== escaped) {
+      assert.ok(!view.html.includes(raw), `raw payload leaked: ${raw}`)
+    }
     assert.ok(!view.html.includes('<script'), `raw markup leaked: ${raw}`)
     assert.ok(!view.html.includes('<img'), `raw markup leaked: ${raw}`)
     assert.ok(!view.html.includes('<a href="https://example.com"'), 'markdown link should not become live markup')
@@ -84,6 +88,16 @@ test('C2: unsafe PDF reference scheme renders as text, never as href', () => {
   const view = showKit(makeKit({'pdf-path': 'javascript:alert(1)'}), current())
   assert.ok(!view.html.includes('href="javascript:'), 'unsafe href must not be emitted')
   assert.ok(view.html.includes('javascript:alert(1)'), 'reference should still be visible as text')
+  const schemeRelative = showKit(makeKit({'pdf-path': '//example.com/kit.pdf'}), current())
+  assert.ok(!schemeRelative.html.includes('<a href='), 'scheme-relative path must not become a link')
+  assert.ok(schemeRelative.html.includes('//example.com/kit.pdf'), 'reference should still be visible as text')
+})
+
+test('C2: slash-prefixed PDF path is escaped inside the href attribute', () => {
+  const view = showKit(makeKit({'pdf-path': '/kits/a"b&c.pdf'}), current())
+  assert.ok(view.html.includes('<a href="/kits/a&quot;b&amp;c.pdf">'), 'attribute value must be escaped')
+  assert.ok(view.html.includes('/kits/a&quot;b&amp;c.pdf'), 'visible reference must be escaped')
+  assert.ok(!view.html.includes('href="/kits/a"b'), 'raw quote must not appear in attribute')
 })
 
 test('C3: matching digests enable approval', () => {

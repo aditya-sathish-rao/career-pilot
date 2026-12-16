@@ -123,6 +123,21 @@ test('editing a source invalidates its verified facts but not other sources', ()
   assert.deepEqual(reconciled.invalidated, [first[0].id])
 })
 
+test('verified facts from another source never leak across identical text', () => {
+  const text = 'Acme Corp | employment | 2021-2024 | Led migration.\n'
+  const factsA = proposeEvidence({'source-id': 'src-a', text})
+  const proposedB = proposeEvidence({'source-id': 'src-b', text})
+  const verifiedB = verifyFact(proposedB, proposedB[0].id)
+
+  const reconciled = reconcileSource([...factsA, ...verifiedB], {'source-id': 'src-a', text})
+  const factA = reconciled.facts.find(fact => fact['source-id'] === 'src-a')
+  const factB = reconciled.facts.find(fact => fact['source-id'] === 'src-b')
+
+  assert.equal(factA.verification, 'proposed')
+  assert.equal(factB.verification, 'verified')
+  assert.deepEqual(reconciled.invalidated, [])
+})
+
 test('unchanged sources retain verification across replay', () => {
   const text = 'Acme Corp | employment | 2021-2024 | Led migration.\n'
   const proposed = proposeEvidence({'source-id': 'src-same', text})

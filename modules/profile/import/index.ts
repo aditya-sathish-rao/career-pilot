@@ -166,7 +166,11 @@ export function reconcileSource(facts: Fact[], source: ImportSource): Reconciled
   const bytes = Buffer.from(text, 'utf8')
   const fresh = proposeEvidence(source)
 
-  const priorById = new Map(facts.map(fact => [fact.id, fact]))
+  const priorById = new Map(
+    facts
+      .filter(fact => fact['source-id'] === source['source-id'])
+      .map(fact => [fact.id, fact]),
+  )
   const invalidated: string[] = []
   const retained = fresh.map(span => {
     const prior = priorById.get(span.id)

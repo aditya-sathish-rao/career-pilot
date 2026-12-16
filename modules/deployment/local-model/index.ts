@@ -52,7 +52,6 @@ export type LocalOptions = {
 
 export type LocalHandle = {
   generateLocal: (request: LocalRequest, signal?: AbortSignal) => Promise<LocalResult>
-  stats: () => {calls: number, completed: number, held: number, aborted: number, active: number, queued: number}
 }
 
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:11434/api/generate'
@@ -96,6 +95,11 @@ function defaultClient(request: LocalRequest & {endpoint: string}, signal: Abort
   }).then(async (response) => {
     const text = await response.text()
     return {status: response.status, url: response.url, text}
+  }).catch((error) => {
+    if (error instanceof TypeError && (error.message.includes('unexpected redirect') || error.cause?.message === 'unexpected redirect')) {
+      throw new LocalModelError('redirect-rejected')
+    }
+    throw error
   })
 }
 
@@ -108,6 +112,7 @@ function parseResponse(raw: unknown, endpoint: string, maxResponseBytes: number)
 
   // Reject any redirect: never followed, whatever the destination.
   const status = typeof raw.status === 'number' ? raw.status : undefined
+  if (status !== undefined && (!Number.isFinite(status) || !Number.isInteger(status))) fail('invalid-response')
   const headers = isRecord(raw.headers) ? raw.headers : {}
   const location = raw.location ?? headers.location ?? headers.Location
   if ((status !== undefined && status >= 300 && status < 400) || location !== undefined || raw.redirect !== undefined) {
@@ -117,14 +122,10 @@ function parseResponse(raw: unknown, endpoint: string, maxResponseBytes: number)
   if (typeof raw.url === 'string' && raw.url !== endpoint) {
     let url: URL
     try { url = new URL(raw.url) } catch { fail('redirect-rejected') }
-    const host = (url as URL).hostname.toLowerCase()
-    if (!(host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') ||
-        (url as URL).origin + (url as URL).pathname !== new URL(endpoint).origin + new URL(endpoint).pathname) {
-      fail('redirect-rejected')
-    }
+    if (url.href !== new URL(endpoint).href) fail('redirect-rejected')
   }
   if (status !== undefined && (status < 200 || status >= 300)) fail('local-unavailable')
-  if (raw.error !== undefined) fail('local-unavailable')
+  if (typeof raw.error === 'string' && raw.error) fail('local-unavailable')
 
   let text: unknown = raw.text ?? raw.response ?? raw.output ?? raw.body
   if (text instanceof Uint8Array) text = Buffer.from(text).toString('utf8')
@@ -302,23 +303,15 @@ export function createLocal(options: LocalOptions): LocalHandle {
     })
   }
 
-  return {
-    generateLocal,
-    stats: () => ({...counts, active: active ? 1 : 0, queued: queue.length}),
-  }
+  return {generateLocal}
 }
 
-// generateLocal wraps createLocal: pass a shared handle from createLocal to keep
-// the one-active-call queue across concurrent callers, or pass options for a
-// single-shot call.
+// generateLocal wraps a shared handle from createLocal so all callers share the
+// one-active-call queue and abort support.
 export function generateLocal(
-  handleOrOptions: LocalHandle | LocalOptions,
+  handle: LocalHandle,
   request: LocalRequest,
   signal?: AbortSignal,
 ): Promise<LocalResult> {
-  if (handleOrOptions && typeof handleOrOptions === 'object' && 'generateLocal' in handleOrOptions &&
-      typeof (handleOrOptions as LocalHandle).generateLocal === 'function') {
-    return (handleOrOptions as LocalHandle).generateLocal(request, signal)
-  }
-  return createLocal(handleOrOptions as LocalOptions).generateLocal(request, signal)
+  return handle.generateLocal(request, signal)
 }

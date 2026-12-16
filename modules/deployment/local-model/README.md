@@ -7,10 +7,9 @@ temporary `root`.
 ## API
 
 - `createLocal({root, clock, client?, endpoint?, timeoutMs?, maxResponseBytes?, maxRequestBytes?})`
-  returns a handle `{generateLocal(request, signal?), stats()}`.
-- `generateLocal(handleOrOptions, request, signal?)` wraps `createLocal`.
-  Pass a shared handle from `createLocal` so concurrent callers share the single
-  queue; pass options for a single-shot call.
+  returns a handle `{generateLocal(request, signal?)}`.
+- `generateLocal(handle, request, signal?)` wraps the shared handle from
+  `createLocal` so concurrent callers share the single queue.
 
 `request` is `{prompt, model?, endpoint?}`. The `client` receives
 `{prompt, model, endpoint}` and an `AbortSignal` and resolves with a string or

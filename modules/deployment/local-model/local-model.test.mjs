@@ -146,6 +146,29 @@ test('accepts loopback endpoints and string or object responses', async () => {
   assert.equal((await s.local.generateLocal({prompt: 'hi', endpoint: 'http://[::1]:11434/'})).text, 'plain')
 })
 
+test('rejects response URL that drifts by query, fragment, path or credentials', async () => {
+  for (const drift of [
+    {status: 200, url: 'http://127.0.0.1:11434/api/generate?exfiltrated=prompt', text: 'ok'},
+    {status: 200, url: 'http://127.0.0.1:11434/api/generate#frag', text: 'ok'},
+    {status: 200, url: 'http://user@127.0.0.1:11434/api/generate', text: 'ok'},
+    {status: 200, url: 'http://127.0.0.1:11434/api/other', text: 'ok'},
+  ]) {
+    const {local} = setup(() => Promise.resolve(drift))
+    assert.equal(await code(local.generateLocal({prompt: 'hi'})), 'redirect-rejected')
+  }
+})
+
+test('rejects non-finite status and treats explicit null error as no error', async () => {
+  const nan = setup(() => Promise.resolve({status: NaN, text: 'hello'}))
+  assert.equal(await code(nan.local.generateLocal({prompt: 'hi'})), 'invalid-response')
+
+  const inf = setup(() => Promise.resolve({status: Infinity, text: 'hello'}))
+  assert.equal(await code(inf.local.generateLocal({prompt: 'hi'})), 'invalid-response')
+
+  const nullError = setup(() => Promise.resolve({status: 200, error: null, text: 'hello'}))
+  assert.equal((await nullError.local.generateLocal({prompt: 'hi'})).text, 'hello')
+})
+
 // C4: bounds, timeout, hold on failure, no fallback, deterministic replay
 test('bounds response size and time with stable codes and holds on failure', async () => {
   const big = setup(() => Promise.resolve('x'.repeat(100)), {maxResponseBytes: 10})
@@ -204,7 +227,30 @@ test('validates untrusted inputs at the boundary', async () => {
 test('generateLocal top-level delegates to a shared createLocal client', async () => {
   const {local} = setup(() => Promise.resolve('wrapped'))
   assert.equal((await generateLocal(local, {prompt: 'hi'})).text, 'wrapped')
-  assert.ok(local.generateLocal === local.generateLocal)
+})
+
+test('generateLocal top-level serializes calls through the shared handle queue', async () => {
+  const intervals = []
+  let active = 0, maxActive = 0
+  const gates = []
+  const client = (req) => {
+    active++; maxActive = Math.max(maxActive, active)
+    intervals.push(req.prompt)
+    const d = deferred(); gates.push(d)
+    return d.promise.then((v) => { active--; return v })
+  }
+  const {local} = setup(client)
+  const p1 = generateLocal(local, {prompt: 'a'})
+  const p2 = generateLocal(local, {prompt: 'b'})
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(maxActive, 1)
+  assert.deepEqual(intervals, ['a'])
+  gates[0].resolve('A')
+  await p1
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(maxActive, 1)
+  gates[1].resolve('B')
+  assert.equal((await p2).text, 'B')
 })
 
 test('errors are LocalModelError instances with stable code', async () => {

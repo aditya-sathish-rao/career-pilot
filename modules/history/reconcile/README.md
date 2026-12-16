@@ -21,9 +21,9 @@ const result = await reconcileMigration({ desktopLedger, store, lock })
   writes and never mutates its inputs. Non-array top-level input throws
   `ReconcileError('invalid-input')`.
 - `applyMigration(plan, store, lock)` - runs appends inside
-  `lock.runExclusive(...)`, re-reading the store inside the lock and
-  skipping any event ID already present, so a stale plan cannot duplicate.
-  Returns `{ writes, 'appended-event-ids' }`.
+  `lock.runExclusive(...)`, re-reading the store inside the lock,
+  skipping any event ID already present and holding conflicting outcomes,
+  so a stale plan cannot duplicate. Returns `{ writes, 'appended-event-ids' }`.
 - `reconcileMigration({ desktopLedger, store, lock })` - plan, apply, then
   re-plan against the updated store and throw
   `ReconcileError('reconciliation-not-idempotent')` if the second plan
@@ -34,11 +34,11 @@ const result = await reconcileMigration({ desktopLedger, store, lock })
 - Opening identity: `{ provider, 'employer-board', 'posting-id' }`. Openings
   are keyed by provider, employer board and immutable posting ID.
 - Ledger entry: `'event-id'`, `'opening-key'`, `digest` (version, 64-hex or
-  null), `from`, `to`, `actor`, `at`, `reason`, `manifest`
+  null), `from` (state or null), `to`, `actor`, `at`, `reason`, `manifest`
   (`{ digest }` or null), `'attempt-status'` (`resolved`/`unresolved`),
   optional `'alias-of'` and `'alias-evidence'`.
-- Runner event: `'event-id'`, `'opening-key'`, `digest`, `from`, `to`,
-  `actor`, `at`, `reason`.
+- Runner event: `'event-id'`, `'opening-key'`, `digest` (64-hex or null),
+  `from` (state or null), `to`, `actor`, `at`, `reason`.
 
 ## Decision rules (stable codes)
 

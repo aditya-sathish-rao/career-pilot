@@ -46,6 +46,16 @@ test('byte offsets are UTF-8, not UTF-16 code units', () => {
   assert.notEqual(fact.start, text.indexOf('Shipped'))
 })
 
+test('plain lines with astral characters keep dates null and exact excerpt', () => {
+  const text = '🚀 Launched rocket in 2022.\n'
+  const [fact] = proposeEvidence({'source-id': 'src-astral-plain', text})
+  const bytes = Buffer.from(text, 'utf8')
+  assert.equal(bytes.subarray(fact.start, fact.end).toString('utf8'), fact.excerpt)
+  assert.equal(fact.excerpt, '🚀 Launched rocket in 2022.')
+  assert.equal(fact.dates, null)
+  assert.equal(fact.category, 'other')
+})
+
 test('replay is deterministic and preserves line order', () => {
   const text = 'B Org | project | 2022 | Second in file.\nA Org | skill | 2022 | First alphabetically.\n'
   const source = {'source-id': 'src-order', text}
@@ -117,7 +127,7 @@ test('a digest mismatch at the boundary is rejected', () => {
 })
 
 test('sourceDigest is the sha256 of the UTF-8 bytes', () => {
-  assert.equal(sourceDigest('café'), sha256('café'))
+  assert.equal(sourceDigest('café'), '850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e')
 })
 
 test('blank lines and empty sources yield no facts', () => {

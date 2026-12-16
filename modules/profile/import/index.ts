@@ -84,18 +84,6 @@ function factId(digest: string, start: number, end: number): string {
   return `fact-${key.slice(0, 16)}`
 }
 
-// Byte offset of every UTF-16 code unit boundary, so a line found by
-// string index can be reported as a half-open UTF-8 byte range.
-function byteOffsets(text: string): number[] {
-  const offsets = [0]
-  let bytes = 0
-  for (let index = 0; index < text.length; index += 1) {
-    bytes += Buffer.byteLength(text[index], 'utf8')
-    offsets.push(bytes)
-  }
-  return offsets
-}
-
 /**
  * Extract candidate facts from one untrusted source. Every fact is
  * returned as 'proposed'; only {@link verifyFact} promotes a fact, and
@@ -107,7 +95,6 @@ function byteOffsets(text: string): number[] {
  */
 export function proposeEvidence(source: ImportSource): Fact[] {
   const {text, digest} = validateSource(source)
-  const offsets = byteOffsets(text)
   const facts: Fact[] = []
 
   let lineStart = 0
@@ -118,8 +105,8 @@ export function proposeEvidence(source: ImportSource): Fact[] {
       // inside the line rather than assuming the line is unindented.
       const excerptStart = lineStart + line.indexOf(trimmed)
       const excerptEnd = excerptStart + trimmed.length
-      const start = offsets[excerptStart]
-      const end = offsets[excerptEnd]
+      const start = Buffer.byteLength(text.slice(0, excerptStart), 'utf8')
+      const end = Buffer.byteLength(text.slice(0, excerptEnd), 'utf8')
       const parts = trimmed.split('|').map(part => part.trim())
 
       let category: FactCategory = 'other'
@@ -132,8 +119,6 @@ export function proposeEvidence(source: ImportSource): Fact[] {
           ? parts[1].toLowerCase()
           : 'other') as FactCategory
         dates = parseDates(parts[2])
-      } else {
-        dates = parseDates(trimmed)
       }
 
       facts.push({

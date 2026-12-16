@@ -30,7 +30,7 @@ export type SourceOutcome =
   | {provider: ProviderId, board: string, status: 'ok', jobs: Job[], 'dropped-rows': number, 'scanned-at': string}
   | {provider: ProviderId, board: string, status: 'ok-empty', jobs: [], 'dropped-rows': number, 'scanned-at': string}
   | {provider: ProviderId, board: string, status: 'timeout', jobs: [], error: BoardError, 'dropped-rows': 0, 'scanned-at': string}
-  | {provider: ProviderId, board: string, status: 'error', jobs: [], error: BoardError, 'dropped-rows': 0, 'scanned-at': string}
+  | {provider: ProviderId | string, board: string, status: 'error', jobs: [], error: BoardError, 'dropped-rows': 0, 'scanned-at': string}
 
 export type BoardReadResult = {
   results: SourceOutcome[]
@@ -79,7 +79,6 @@ function errorCode(error: unknown): string {
 function isTimeout(error: unknown): boolean {
   if (error instanceof Error) {
     if (error.name === 'TimeoutError' || error.name === 'AbortError') return true
-    if (/timed?\s*out|timeout/i.test(error.message)) return true
   }
   if (isRecord(error) || error instanceof Error) {
     const code = (error as {code?: unknown}).code
@@ -140,23 +139,23 @@ async function readOne(
   request: BoardRequest,
   readers: Partial<Record<ProviderId, ProviderReader>>,
   scannedAt: string,
-  base: {board: string, scannedAt: string, timeoutMs: number},
+  timeoutMs: number,
 ): Promise<SourceOutcome> {
   const board = request.board
-  const fail = (status: 'timeout' | 'error', code: string, message: string): SourceOutcome =>
-    ({provider: request.provider as ProviderId, board, status, jobs: [], error: {code, message}, 'dropped-rows': 0, 'scanned-at': scannedAt}) as SourceOutcome
+  const fail = (provider: ProviderId | string, status: 'timeout' | 'error', code: string, message: string): SourceOutcome =>
+    ({provider, board, status, jobs: [], error: {code, message}, 'dropped-rows': 0, 'scanned-at': scannedAt})
   if (!PROVIDERS.includes(request.provider as ProviderId)) {
-    return fail('error', 'unsupported-provider', `unsupported provider: ${request.provider}`)
+    return fail(request.provider, 'error', 'unsupported-provider', `unsupported provider: ${request.provider}`)
   }
   const provider = request.provider as ProviderId
   const reader = readers[provider]
-  if (typeof reader !== 'function') return fail('error', 'missing-reader', `no reader for ${provider}`)
+  if (typeof reader !== 'function') return fail(provider, 'error', 'missing-reader', `no reader for ${provider}`)
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const pending = reader(request, {signal: controller.signal})
     void pending.catch(() => {}) // a late rejection after a timeout stays handled
-    const raw = base.timeoutMs > 0
+    const raw = timeoutMs > 0
       ? await Promise.race([
           pending,
           new Promise<never>((_resolve, reject) => {
@@ -165,12 +164,12 @@ async function readOne(
               const error = new Error('read timed out') as Error & {name: string}
               error.name = 'TimeoutError'
               reject(error)
-            }, base.timeoutMs)
+            }, timeoutMs)
           }),
         ])
       : await pending
     const rows = extractRows(raw)
-    if (rows === null) return fail('error', 'invalid-result', 'provider result was not a job list')
+    if (rows === null) return fail(provider, 'error', 'invalid-result', 'provider result was not a job list')
     const jobs: Job[] = []
     const seen = new Set<string>()
     let dropped = 0
@@ -188,8 +187,8 @@ async function readOne(
     }
     return {provider, board, status: 'ok', jobs, 'dropped-rows': dropped, 'scanned-at': scannedAt}
   } catch (error) {
-    if (isTimeout(error)) return fail('timeout', 'timeout', boundedMessage(error))
-    return fail('error', errorCode(error), boundedMessage(error))
+    if (isTimeout(error)) return fail(provider, 'timeout', 'timeout', boundedMessage(error))
+    return fail(provider, 'error', errorCode(error), boundedMessage(error))
   } finally {
     if (timer !== undefined) clearTimeout(timer)
   }
@@ -202,6 +201,7 @@ export async function readBoards(options: ReadBoardsOptions): Promise<BoardReadR
     if (!isRecord(request) || !text(request.board) || !text(request.provider)) throw codedError('invalid-boards')
   }
   const clock = options.clock ?? (() => new Date())
+  if (typeof clock !== 'function') throw codedError('invalid-clock')
   const now = clock()
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) throw codedError('invalid-clock')
   const scannedAt = now.toISOString()
@@ -210,7 +210,7 @@ export async function readBoards(options: ReadBoardsOptions): Promise<BoardReadR
   // Boards are read concurrently for per-board isolation; Promise.all keeps
   // request order, so replay is deterministic regardless of completion order.
   const results = await Promise.all(
-    options.boards.map(request => readOne(request, options.readers, scannedAt, {board: request.board, scannedAt, timeoutMs})),
+    options.boards.map(request => readOne(request, options.readers, scannedAt, timeoutMs)),
   )
   const jobs = results.flatMap(successfulJobs)
   return {

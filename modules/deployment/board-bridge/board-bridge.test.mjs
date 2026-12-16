@@ -165,3 +165,31 @@ test('successfulJobs returns jobs only for successful outcomes', async () => {
   assert.deepEqual(successfulJobs(out.results[1]), [])
   assert.deepEqual(successfulJobs(out.results[0]).map(j => j.id), ['gh:1'])
 })
+
+test('invalid clock that is not a function throws invalid-clock', async () => {
+  await assert.rejects(
+    readBoards({boards: [boards[0]], readers: readers({g: async () => [], l: async () => [], a: async () => []}), clock: 'not-a-function'}),
+    /invalid-clock/,
+  )
+})
+
+test('ordinary error whose message mentions timeout is reported as error, not timeout', async () => {
+  const err = new Error('timeout not configured')
+  const out = await readBoards({
+    boards: [boards[0]], clock,
+    readers: readers({g: async () => { throw err }, l: async () => [], a: async () => []}),
+  })
+  assert.equal(out.results[0].status, 'error')
+  assert.equal(out.results[0].error.code, 'board-error')
+  assert.equal(retiresUnseenJobs(out.results[0]), false)
+})
+
+test('unsupported provider preserves the caller-supplied provider string in the error outcome', async () => {
+  const out = await readBoards({
+    boards: [{provider: 'indeed', board: 'x', company: 'X'}], clock,
+    readers: {},
+  })
+  assert.equal(out.results[0].status, 'error')
+  assert.equal(out.results[0].error.code, 'unsupported-provider')
+  assert.equal(out.results[0].provider, 'indeed')
+})

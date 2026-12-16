@@ -46,8 +46,8 @@ function parseSwitch(value: unknown, field: string): boolean {
   if (typeof value === 'boolean') return value
   if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase()
-    if (['true', 'on', 'yes', 'y', '1'].includes(normalized)) return true
-    if (['false', 'off', 'no', 'n', '0'].includes(normalized)) return false
+    if (['true', 'on', 'yes'].includes(normalized)) return true
+    if (['false', 'off', 'no'].includes(normalized)) return false
   }
   fail('invalid-profile', `${field} must be a boolean switch`)
 }
@@ -66,7 +66,7 @@ function normalizeSkills(raw: unknown): RawRecord[] {
       if (typeof value === 'boolean' || typeof value === 'string') {
         return {name, enabled: value}
       }
-      if (isRecord(value)) return {name, ...value}
+      if (isRecord(value)) return {...value, name}
       fail('invalid-profile', `skills.${name}`)
     })
   }
@@ -114,6 +114,8 @@ function knownEvidenceIds(settings: MappingSettings): Set<string> {
     }
   } else if (isRecord(evidence)) {
     for (const id of Object.keys(evidence)) known.add(id)
+  } else if (evidence !== undefined) {
+    fail('invalid-profile', 'evidence must be an array or object')
   }
   if (settings['evidence-ids'] != null) {
     for (const id of stringArray(settings['evidence-ids'], 'evidence-ids')) known.add(id)
@@ -123,6 +125,9 @@ function knownEvidenceIds(settings: MappingSettings): Set<string> {
 
 function resumeEvidence(settings: MappingSettings): Map<string, string[]> {
   const resumes = new Map<string, string[]>()
+  if (settings.resumes !== undefined && !isRecord(settings.resumes)) {
+    fail('invalid-profile', 'resumes must be an object')
+  }
   if (isRecord(settings.resumes)) {
     for (const [id, refs] of Object.entries(settings.resumes)) {
       resumes.set(id, stringArray(refs, `resumes.${id}`))

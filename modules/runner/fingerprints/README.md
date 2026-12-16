@@ -19,7 +19,8 @@ module (follow-up note for firstmate, out of scope for W2-F).
   version and require fresh review; on `false` the approval stays valid.
 - `FingerprintError` - thrown with code `invalid-fingerprint-inputs` when
   input crosses the boundary in an unsupported shape.
-- Types `FingerprintInputs`, `FingerprintFact`, `FingerprintOpening`.
+- Types `FingerprintInputs`, `FingerprintFact`, `FingerprintOpening`,
+  `FingerprintErrorCode`.
 
 ## Input contract
 
@@ -37,12 +38,17 @@ what it is given and nothing else:
   string `id`; identity and content changes invalidate.
 
 Only plain JSON values are accepted: `null`, booleans, strings, finite
-numbers, arrays and plain records, without cycles. Anything else (undefined,
-functions, symbols, bigints, non-finite numbers, cycles, duplicate fact ids,
-missing or empty ids, extra top-level keys) fails closed. Extra top-level
-keys are rejected so a caller cannot accidentally fold unselected profile
-data into the fingerprint. Both arguments of `approvalInvalidated` must be
-64-character lowercase hex digests.
+numbers, dense arrays with only enumerable own data-property indices, and
+plain records with only enumerable own string-keyed data properties, without
+cycles. Anything else (undefined, functions, symbols, bigints, non-finite
+numbers, cycles, duplicate fact ids, missing or empty ids, extra top-level
+keys) fails closed. Accessor properties, non-enumerable or symbol-keyed
+properties, sparse arrays, arrays with extra or non-index properties, and
+non-plain objects such as `Date`, `Map`, `Set`, typed arrays or boxed
+primitives are also rejected so canonical JSON cannot hash them ambiguously.
+Extra top-level keys are rejected so a caller cannot accidentally fold
+unselected profile data into the fingerprint. Both arguments of
+`approvalInvalidated` must be 64-character lowercase hex digests.
 
 ## Behavior
 

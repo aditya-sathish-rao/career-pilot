@@ -188,6 +188,34 @@ test('identical text in different sources yields distinct fact IDs', () => {
   assert.equal(verifiedBoth[1].verification, 'verified')
 })
 
+test('reconciling a source keeps its facts in their original position', () => {
+  const original = 'Acme | employment | 2021-2024 | Led migration.\n'
+  const edited = 'Acme | employment | 2021-2024 | Led payments.\n'
+  const otherText = 'Beta | project | 2023 | Built tool.\n'
+
+  const factsA = proposeEvidence({'source-id': 'src-a', text: original})
+  const factsB = proposeEvidence({'source-id': 'src-b', text: otherText})
+  const reconciled = reconcileSource([...factsA, ...factsB], {'source-id': 'src-a', text: edited})
+
+  assert.deepEqual(
+    reconciled.facts.map(fact => fact['source-id']),
+    ['src-a', 'src-b'],
+  )
+  assert.equal(reconciled.facts[0].excerpt, 'Acme | employment | 2021-2024 | Led payments.')
+  assert.equal(reconciled.facts[1].excerpt, 'Beta | project | 2023 | Built tool.')
+})
+
+test('reconciling a new source appends its facts after existing ones', () => {
+  const factsA = proposeEvidence({'source-id': 'src-a', text: 'Alpha | skill | 2022 | Wrote tool.\n'})
+  const sourceB = {'source-id': 'src-b', text: 'Beta | project | 2023 | Built tool.\n'}
+  const reconciled = reconcileSource(factsA, sourceB)
+
+  assert.deepEqual(
+    reconciled.facts.map(fact => fact['source-id']),
+    ['src-a', 'src-b'],
+  )
+})
+
 test('unchanged sources retain verification across replay', () => {
   const text = 'Acme Corp | employment | 2021-2024 | Led migration.\n'
   const proposed = proposeEvidence({'source-id': 'src-same', text})

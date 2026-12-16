@@ -60,10 +60,10 @@ function validateSource(source: ImportSource): {text: string, digest: string} {
     fail('invalid-source', 'source-id must be a non-empty string')
   }
   if (typeof source.text !== 'string') fail('invalid-source', 'text must be a string')
-  const text = Buffer.from(source.text, 'utf8').toString('utf8')
-  if (Buffer.byteLength(text, 'utf8') > MAX_SOURCE_BYTES) {
+  if (Buffer.byteLength(source.text, 'utf8') > MAX_SOURCE_BYTES) {
     fail('source-too-large', String(MAX_SOURCE_BYTES))
   }
+  const text = Buffer.from(source.text, 'utf8').toString('utf8')
   const digest = sourceDigest(text)
   if (source.digest !== undefined && source.digest !== digest) {
     fail('source-digest-mismatch', source['source-id'])
@@ -185,7 +185,6 @@ export function reconcileSource(facts: Fact[], source: ImportSource): Reconciled
     return {...span, verification: 'verified' as const}
   })
 
-  const others = facts.filter(fact => fact['source-id'] !== source['source-id'])
   for (const fact of facts) {
     if (fact['source-id'] === source['source-id'] && fact.verification === 'verified'
       && !retained.some(span => span.id === fact.id)) {
@@ -193,5 +192,19 @@ export function reconcileSource(facts: Fact[], source: ImportSource): Reconciled
     }
   }
 
-  return {facts: [...others, ...retained], invalidated}
+  const combined: Fact[] = []
+  let inserted = false
+  for (const fact of facts) {
+    if (fact['source-id'] === source['source-id']) {
+      if (!inserted) {
+        combined.push(...retained)
+        inserted = true
+      }
+    } else {
+      combined.push(fact)
+    }
+  }
+  if (!inserted) combined.push(...retained)
+
+  return {facts: combined, invalidated}
 }

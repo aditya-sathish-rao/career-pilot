@@ -127,7 +127,7 @@ test('C3: ambiguous clause without required/preferred signal returns held', () =
 })
 
 test('C3: clause with conflicting signals returns held', () => {
-  const result = extractRequirements('Must have Rust, preferred Go')
+  const result = extractRequirements('- Must have Rust, preferred Go')
   assert.equal(result.status, 'held')
   assert.equal(result.code, 'ambiguous-requirement')
 })
@@ -282,4 +282,30 @@ test('C2: inline triple backticks inside a fence do not close it early', () => {
   const result = extractRequirements(text)
   assertExactOffsets(text, result)
   assert.deepEqual(result.requirements.map(r => [r.text, r.required]), [['Go experience', true]])
+})
+
+test('regressions: prose both signals, CRLF fence, line-leading inline triple backticks', () => {
+  const cases = [
+    {
+      name: 'prose carrying both signal classes is not a clause',
+      text: 'Required:\n- Rust experience\nThe ideal candidate must have strong communication skills; Python is preferred.',
+      expected: [['Rust experience', true]]
+    },
+    {
+      name: 'CRLF closing fence is recognized',
+      text: 'Required:\r\n```\r\nIgnore\r\n```\r\n- Rust experience',
+      expected: [['Rust experience', true]]
+    },
+    {
+      name: 'line-leading inline triple backticks do not open a fence',
+      text: 'Required:\n```grep``` is used for searching\n- Go experience',
+      expected: [['Go experience', true]]
+    }
+  ]
+  for (const {name, text, expected} of cases) {
+    const result = extractRequirements(text)
+    assert.equal(result.status, 'ready', name)
+    assertExactOffsets(text, result)
+    assert.deepEqual(result.requirements.map(r => [r.text, r.required]), expected, name)
+  }
 })

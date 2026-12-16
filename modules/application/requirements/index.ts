@@ -91,7 +91,7 @@ function isQuoteOpener(line: string, i: number, char: string): boolean {
 
 function maskQuotedLine(line: string, incoming: QuoteState): {masked: string, state: QuoteState} {
   if (incoming?.kind === 'fence') {
-    const close = /^[ \t]*(`{3,})[ \t]*$/.exec(line)
+    const close = /^[ \t]*(`{3,})[ \t]*\r?$/.exec(line)
     const masked = ' '.repeat(line.length)
     if (close && close[1].length >= incoming.len) {
       return {masked, state: null}
@@ -111,8 +111,14 @@ function maskQuotedLine(line: string, incoming: QuoteState): {masked: string, st
       if (char === '`') {
         const run = backtickRun(line, i)
         if (run >= 3 && isLineLeading(line, i)) {
-          mask(i, line.length)
-          return {masked: chars.join(''), state: {kind: 'fence', len: run}}
+          const close = findBacktickClose(line, i + run, run)
+          if (close === null) {
+            mask(i, line.length)
+            return {masked: chars.join(''), state: {kind: 'fence', len: run}}
+          }
+          mask(i, close + run)
+          i = close + run
+          continue
         }
         if (run >= 3) {
           const close = findBacktickClose(line, i + run, run)
@@ -242,12 +248,13 @@ export function extractRequirements(input: unknown): ExtractResult {
 
     const hasRequiredSignal = REQUIRED_SIGNAL.test(signalText)
     const hasPreferredSignal = PREFERRED_SIGNAL.test(signalText)
-    if (hasRequiredSignal && hasPreferredSignal) {
-      return held('ambiguous-requirement', `Ambiguous requirement: ${clause}`)
-    }
 
     const isClauseLine = bullet !== null || required !== null
     if (!isClauseLine) continue
+
+    if (hasRequiredSignal && hasPreferredSignal) {
+      return held('ambiguous-requirement', `Ambiguous requirement: ${clause}`)
+    }
 
     if (required === null) {
       if (hasRequiredSignal) required = true

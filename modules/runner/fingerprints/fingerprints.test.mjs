@@ -92,7 +92,7 @@ test('C3 unrelated edits preserve approval', () => {
   const editedUnrelated = profile.map(fact =>
     fact.id === 'fact-python' ? { ...fact, text: 'Studied Python for a month.' } : fact)
   const consumedAfter = editedUnrelated.filter(fact => fact.id !== 'fact-python')
-  assert.equal(fingerprintInputs({ ...baseInputs(), facts: consumedAfter }), original)
+  assert.equal(approvalInvalidated(original, fingerprintInputs({ ...baseInputs(), facts: consumedAfter })), false)
 })
 
 test('approvalInvalidated is false for identical fingerprints', () => {

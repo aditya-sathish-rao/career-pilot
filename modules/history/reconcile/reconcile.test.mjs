@@ -149,3 +149,51 @@ test('applyMigration runs under the provided lock', async () => {
   assert.equal(lockCalls, 1)
   assert.equal(store.writes, 1)
 })
+
+test('applyMigration holds conflicting outcome that lands after planning', async () => {
+  const ledger = [ledgerEntry()]
+  const stalePlan = planMigration(ledger, [])
+  // A concurrent writer appends a different outcome for the same opening+version.
+  const concurrent = runnerEvent({ 'event-id': 'evt-conflict', to: 'approved', actor: 'owner' })
+  const store = makeStore([concurrent])
+  const result = await applyMigration(stalePlan, store, makeLock())
+  assert.equal(result.writes, 0)
+  assert.equal(store.events.length, 1)
+  assert.equal(store.events[0]['event-id'], 'evt-conflict')
+})
+
+test('embedded control characters in identifiers make entry invalid', () => {
+  const withNulProvider = ledgerEntry({ 'opening-key': { ...opening, provider: 'green\u0000house' } })
+  assert.equal(planMigration([withNulProvider], []).actions[0].code, 'invalid-entry')
+  const withTabBoard = ledgerEntry({ 'opening-key': { ...opening, 'employer-board': 'ac\tme' } })
+  assert.equal(planMigration([withTabBoard], []).actions[0].code, 'invalid-entry')
+  const withDelPosting = ledgerEntry({ 'opening-key': { ...opening, 'posting-id': 'p-1\u007f' } })
+  assert.equal(planMigration([withDelPosting], []).actions[0].code, 'invalid-entry')
+  const withControlEventId = ledgerEntry({ 'event-id': 'evt-\u0001' })
+  assert.equal(planMigration([withControlEventId], []).actions[0].code, 'invalid-entry')
+})
+
+test('embedded nulls in at or reason make entry invalid', () => {
+  const withNulAt = ledgerEntry({ at: '2026-01-01T00:00:00\u0000.000Z' })
+  assert.equal(planMigration([withNulAt], []).actions[0].code, 'invalid-entry')
+  const withNulReason = ledgerEntry({ reason: 'ready\u0000oops' })
+  assert.equal(planMigration([withNulReason], []).actions[0].code, 'invalid-entry')
+})
+
+test('oversized identifier, at, or reason fields make entry invalid', () => {
+  const longId = 'x'.repeat(513)
+  assert.equal(planMigration([ledgerEntry({ 'event-id': longId })], []).actions[0].code, 'invalid-entry')
+  assert.equal(planMigration([ledgerEntry({ 'opening-key': { ...opening, provider: longId } })], []).actions[0].code, 'invalid-entry')
+  const longAt = '2026-01-01T00:00:00.000Z' + 'x'.repeat(64)
+  assert.equal(planMigration([ledgerEntry({ at: longAt })], []).actions[0].code, 'invalid-entry')
+  const longReason = 'x'.repeat(2001)
+  assert.equal(planMigration([ledgerEntry({ reason: longReason })], []).actions[0].code, 'invalid-entry')
+})
+
+test('runner history with invalid fields is ignored rather than corrupting conflict checks', () => {
+  const badRunner = runnerEvent({ 'event-id': 'bad\u0001' })
+  const goodRunner = runnerEvent({ 'event-id': 'evt-conflict', to: 'approved', actor: 'owner' })
+  const plan = planMigration([ledgerEntry()], [badRunner, goodRunner])
+  assert.equal(plan.actions[0].type, 'hold')
+  assert.equal(plan.actions[0].code, 'conflicting-outcome')
+})

@@ -27,11 +27,12 @@ Originals are never copied out; output carries IDs only.
 }
 ```
 
-- `skills` is a list (Profile shape) or a YAML map `name -> switch/entry`.
-  `enabled` is a boolean switch (string switches `true/false/on/off/yes/no`
-  are also accepted); a missing switch means enabled.
-- Alternatives come from `resume-ids`, then legacy `resume-id`, concatenated
-  in that order and preserved exactly.
+- `skills` is a list (Profile shape) or a YAML map `name -> switch/entry`,
+  where the map key is the skill name. `enabled` is a boolean switch (string
+  switches `true/false/on/off/yes/no` are also accepted); a missing switch
+  means enabled.
+- Alternatives come from `resume-ids`, then the singular Profile field
+  `resume-id`, concatenated in that order and preserved exactly.
 - Known evidence comes from `evidence`, a Profile-shaped array of objects
   each carrying a string `id`.
 - Malformed structure throws an `Error` with `code: 'invalid-profile'`

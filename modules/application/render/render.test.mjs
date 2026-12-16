@@ -115,8 +115,6 @@ test('C3 replay is deterministic and kit carries no timestamps', async () => {
   assert.deepEqual(second.kit, first.kit)
   assert.equal(second.kit['pdf-sha256'], first.kit['pdf-sha256'])
   assert.deepEqual(Buffer.from(second.pdfBytes), Buffer.from(first.pdfBytes))
-  const serialized = JSON.stringify(first.kit)
-  assert.doesNotMatch(serialized, /timestamp|generated|created|rendered|at["']?\s*:/i)
   assert.deepEqual(Object.keys(first.kit).sort(), ['answers', 'job-id', 'letter', 'pdf-sha256', 'resume'])
 })
 

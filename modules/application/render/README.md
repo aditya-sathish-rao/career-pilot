@@ -27,7 +27,7 @@ composition belong to the pipeline (W5-I / W5-V), not this module.
 
 ```text
 {
-  "job-id": string,               // also accepts `jobId`
+  "job-id": string,
   resume: [{ text, "evidence-ids": string[] }],
   letter: [{ text, "evidence-ids": string[] }],
   answers: [{ question, answer: Claim | null }]
@@ -45,9 +45,8 @@ cannot mutate the kit. It returns:
 {
   pdfBytes: Uint8Array,           // non-empty, begins with %PDF-
   extractedText: string,
-  overflow?: boolean,             // layout aliases: layoutOverflow,
-                                  // overflowPages, layout.overflow
-  missingGlyphs?: string[]        // alias: missing_glyphs
+  overflow?: boolean,
+  missingGlyphs?: string[]
 }
 ```
 
@@ -81,7 +80,8 @@ A held result carries no kit or bytes, so it can never be published.
 `publishKit` accepts only a ready result whose kit hash equals the SHA-256
 of its bytes. It creates the root and job directories with mode `0700`,
 stages the PDF in a temp file in the destination directory (same volume)
-with mode `0600`, and publishes with one `rename`. The destination is
+with mode `0600`, and publishes with an atomic same-volume hard link. The
+destination is
 immutable: replaying identical bytes returns the existing path without
 rewriting it, and different bytes under an existing hash path throw
 `artifact-conflict` and leave the existing file untouched. Rendering

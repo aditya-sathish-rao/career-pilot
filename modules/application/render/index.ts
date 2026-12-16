@@ -1,6 +1,6 @@
 import type { Claim, Kit } from '../../../contracts/v1.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { chmod, link, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 
 // renderKit produces private PDF bytes and extracted text via an injected
@@ -24,10 +24,6 @@ export type RenderOutput = {
   extractedText: string
   overflow?: boolean
   missingGlyphs?: string[]
-  // accepted layout aliases, normalized to `overflow` / `missingGlyphs`
-  layoutOverflow?: boolean
-  overflowPages?: string[]
-  layout?: { overflow?: boolean }
 }
 
 export type Renderer = (draft: RenderDraft) => Promise<RenderOutput> | RenderOutput
@@ -108,10 +104,8 @@ function parseClaim(raw: unknown): Claim | null {
 
 function parseDraft(raw: unknown): RenderDraft | null {
   if (!isRecord(raw)) return null
-  const jobId = typeof raw['job-id'] === 'string' && raw['job-id']
-    ? raw['job-id']
-    : (typeof raw.jobId === 'string' && raw.jobId ? raw.jobId : null)
-  if (jobId === null) return null
+  if (typeof raw['job-id'] !== 'string' || !raw['job-id']) return null
+  const jobId = raw['job-id']
   if (!Array.isArray(raw.resume) || !Array.isArray(raw.letter)) return null
   const resume: Claim[] = []
   for (const item of raw.resume) {
@@ -163,21 +157,15 @@ function expectedTexts(draft: RenderDraft): string[] {
 }
 
 function reportsOverflow(output: Record<string, unknown>): boolean {
-  if (output.overflow === true || output.layoutOverflow === true) return true
-  if (Array.isArray(output.overflowPages) && output.overflowPages.length > 0) return true
-  if (isRecord(output.layout) && output.layout.overflow === true) return true
-  return false
+  return output.overflow === true
 }
 
 function reportedGlyphs(output: Record<string, unknown>): string[] {
+  const value = output.missingGlyphs
+  if (!Array.isArray(value)) return []
   const glyphs: string[] = []
-  for (const key of ['missingGlyphs', 'missing_glyphs'] as const) {
-    const value = output[key]
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (typeof item === 'string' && item) glyphs.push(item)
-      }
-    }
+  for (const item of value) {
+    if (typeof item === 'string' && item) glyphs.push(item)
   }
   return glyphs
 }
@@ -257,9 +245,10 @@ export function artifactPath(root: string, jobId: string, pdfSha256: string): st
 }
 
 // Stage the PDF in a temp file in the destination directory (same volume),
-// then publish with a single rename. The destination is immutable: an
-// identical replay returns the existing path untouched, and bytes that do
-// not match the existing artifact are refused without mutating it.
+// then publish with an atomic same-volume hard link. The destination is
+// immutable: an identical replay returns the existing path untouched, and
+// bytes that do not match the existing artifact are refused without
+// mutating it.
 export async function publishKit(ready: RenderResult, artifactsRoot: string): Promise<PublishResult> {
   if (!isRecord(ready) || ready.status !== 'ready') fail('not-ready')
   const { kit, pdfBytes } = ready as RenderReady
@@ -269,35 +258,35 @@ export async function publishKit(ready: RenderResult, artifactsRoot: string): Pr
   const pdfSha256 = createHash('sha256').update(pdfBytes).digest('hex')
   if (kit['pdf-sha256'] !== pdfSha256) fail('hash-mismatch')
 
-  const path = artifactPath(artifactsRoot, kit['job-id'], pdfSha256)
-  const directory = join(artifactsRoot, createHash('sha256').update(kit['job-id'], 'utf8').digest('hex'))
+  const jobKey = createHash('sha256').update(kit['job-id'], 'utf8').digest('hex')
+  const path = join(artifactsRoot, jobKey, pdfSha256 + '.pdf')
+  const directory = join(artifactsRoot, jobKey)
+  let temp: string | undefined
   try {
     await mkdir(artifactsRoot, { recursive: true, mode: 0o700 })
     await chmod(artifactsRoot, 0o700)
     await mkdir(directory, { recursive: true, mode: 0o700 })
     await chmod(directory, 0o700)
+
+    temp = join(directory, '.' + pdfSha256 + '.' + randomUUID() + '.tmp')
+    await writeFile(temp, pdfBytes, { mode: 0o600, flag: 'wx' })
+    await chmod(temp, 0o600)
     try {
-      const existing = await readFile(path)
-      if (existing.equals(Buffer.from(pdfBytes))) {
-        return { path, 'job-id': kit['job-id'], 'pdf-sha256': pdfSha256 }
+      await link(temp, path)
+    } catch (linkError) {
+      const code = (linkError as { code?: string }).code
+      if (code === 'EEXIST') {
+        const existing = await readFile(path)
+        if (!existing.equals(Buffer.from(pdfBytes))) fail('artifact-conflict')
+      } else {
+        throw linkError
       }
-      fail('artifact-conflict')
-    } catch (error) {
-      if (error instanceof RenderError) throw error
-      if ((error as { code?: string }).code !== 'ENOENT') throw error
-    }
-    const temp = join(directory, '.' + pdfSha256 + '.' + randomUUID() + '.tmp')
-    try {
-      await writeFile(temp, pdfBytes, { mode: 0o600, flag: 'wx' })
-      await chmod(temp, 0o600)
-      await rename(temp, path)
-    } catch (error) {
-      await unlink(temp).catch(() => {})
-      throw error
     }
     return { path, 'job-id': kit['job-id'], 'pdf-sha256': pdfSha256 }
   } catch (error) {
     if (error instanceof RenderError) throw error
     fail((error as { code?: string }).code === 'EEXIST' ? 'artifact-conflict' : 'artifact-persist-failed')
+  } finally {
+    if (temp !== undefined) await unlink(temp).catch(() => {})
   }
 }

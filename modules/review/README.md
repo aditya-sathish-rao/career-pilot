@@ -73,7 +73,8 @@ returned as data only and are never executed.
 
 Before any remote call, the judge returns `hold` for:
 
-- an unanswered question unless its text contains the word `optional`;
+- an unanswered question unless its text contains the word `optional` and is not marked
+  `not optional` (any case, spacing or punctuation);
 - a claim with no evidence reference or an unknown evidence id;
 - a kit whose `job-id` differs from the job id;
 - an invented numeric fact not present in cited evidence. Review uses the same
@@ -98,8 +99,10 @@ they do not understand units, magnitude, negation, comparisons, or whether two
 numbers refer to the same metric. Free-form seniority wording outside the listed
 markers (for example "seasoned", "veteran", "owned the roadmap" or "architect")
 remains the remote model's job. The deterministic floor is identical in
-drafting and review, and any local issue still forces `hold` even when the
-remote model returns a valid `pass` verdict.
+drafting, review and the runner, and any local issue still forces `hold` even when the
+remote model returns a valid `pass` verdict. The runner enforces the same floor through its own
+draft-output validation, so an unsupported claim is held before it can reach human review in
+manual mode, where no judge call runs.
 
 All failures, malformed output and refused or unavailable requests return a
 `hold` review with the caller digest and safe issue strings.

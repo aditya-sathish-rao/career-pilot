@@ -468,3 +468,32 @@ test('judge validates a non-function remote and malformed inputs by holding', as
   assert.equal(mismatch.verdict, 'hold')
   assert.match(mismatch.issues.join('\n'), /job id/i)
 })
+
+test('W3-04 not-optional questions stay mandatory across case and punctuation variants', async () => {
+  const mandatory = [
+    'Is this not optional?',
+    'NOT OPTIONAL: Are you authorized to work in this country?',
+    'Not Optional!',
+    'Which country are you authorized to work in? (not optional)',
+    'Required, not optional: Are you authorized to work?',
+    'not-optional',
+    'Describe a relevant project.'
+  ]
+  for (const question of mandatory) {
+    const remote = spyRemote()
+    const kit = makeKit({ answers: [{ question, answer: null }] })
+    const review = await judge(baseJob, kit, evidence, digest, remote)
+    assert.equal(review.verdict, 'hold', 'question: ' + question)
+    assert.equal(remote.calls.length, 0, 'question: ' + question)
+    assert.match(review.issues.join('\n'), /unanswered/i, 'question: ' + question)
+  }
+
+  const optional = ['Optional: desired salary range', 'An optional follow-up']
+  for (const question of optional) {
+    const remote = spyRemote()
+    const kit = makeKit({ answers: [{ question, answer: null }] })
+    const review = await judge(baseJob, kit, evidence, digest, remote)
+    assert.equal(review.verdict, 'pass', 'question: ' + question)
+    assert.equal(remote.calls.length, 1, 'question: ' + question)
+  }
+})

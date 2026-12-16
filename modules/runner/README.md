@@ -27,6 +27,11 @@ queue and deliver notifications with receipts, and release the run lock in `fina
   `selected` with feedback persisted; `hold`, invalid output or a third `revise` enters
   `held` and clears pending notices. A judge failure holds and never switches to manual.
 
+The review mode is bound into the artifact `policy-version`. A stored pending-owner, reviewed
+or drafted artifact whose `policy-version` differs from the current mode is requeued to
+`selected` (`review-mode-changed`) and redrafted, so a mode switch never lets a version skip
+the current mode's review path. Approved versions are never mutated.
+
 Any model, drafting or judge error is isolated per job. Only a validated short error code is
 recorded as the reason; raw messages, stack text, private details and credentials never reach
 history, checkpoints, notices or results. History append, lock and checkpoint failures are
@@ -86,24 +91,29 @@ through `kit['pdf-sha256']`.
    not stay intact across a profile edit.
 4. Persist `found`, match, persist `skip`/`hold`/`selected`. Finish the match before drafting.
 5. Draft, read the rendered PDF, validate completeness (known cited evidence, job id, no
-   unanswered required question, at least one resume claim), persist immutable artifacts, then
-   record `drafted`. Incomplete kits or missing artifacts are held.
+   unanswered required question, at least one resume claim) and the deterministic grounding
+   floor shared with drafting and review (every numeric value and the claimed employment level
+   must be supported by the cited evidence), persist immutable artifacts, then
+   record `drafted`. Incomplete or unsupported kits are held. A question is
+   required unless it is marked `optional` without a `not optional` marker.
 6. In judge mode review only the cited selected evidence. In manual mode enter `pending-owner`
    without any judge call.
-7. Deliver pending notices through the phone port after the job loop, write receipts on
-   success, retain failed deliveries for retry, and skip already acknowledged or receipted
-   pairs on reruns. `approved` remains distinct from `applied`; the runner never approves,
-   applies or submits.
+7. Deliver pending notices through the phone port after the job loop, only for jobs present in
+   this run's scan, write receipts on success, retain failed deliveries for retry, and skip
+   already acknowledged or receipted pairs on reruns. A retained notice for a job no longer in
+   this run's scan (for example after its target skill is disabled) is reported `skipped`
+   with reason `target-disabled` and is never sent. `approved` remains
+   distinct from `applied`; the runner never approves, applies or submits.
 
 ## Error codes
 
 `invalid-store`, `invalid-clock`, `invalid-ports`, `invalid-local`, `invalid-remote`,
 `invalid-job`, `invalid-scan`, `runner-locked`, `runner-corrupt`, `runner-io`.
 
-Safe per-job reasons include `incomplete-kit`, `revision-limit-exhausted`, `review-hold`,
+Safe per-job reasons include `incomplete-kit`, `unsupported-claim`, `revision-limit-exhausted`, `review-hold`,
 `invalid-review`, `judge-unavailable`, `draft-failed`, `match-failed`, `match-hold`,
 `match-skip`, `professional-experience-required`, `excluded-company`,
-`manual-review-queue`, `artifact-changed`, `changed-version` and `profile-changed`, plus stable
+`manual-review-queue`, `artifact-changed`, `changed-version`, `review-mode-changed` and `profile-changed`, plus stable
 codes propagated from the modules when they match the safe code pattern.
 
 ## Tests
@@ -126,7 +136,12 @@ judge pass; revision feedback; revision-limit exhaustion after three attempts;
 persisted attempts and feedback across restarts; judge failure holding without manual fallback;
 incomplete kit hold; per-job error isolation with safe reasons; disabled Rust empty plan;
 failed notice retry and receipt dedupe; required pending-notice port; explicit store form;
-invalid store/ports/remote/local and corrupt checkpoint fail closed. Per-job dependency-fingerprint scoping is deferred to wave 3 as backlog task `wave3-profile-fingerprint`. The offline demo also
+invalid store/ports/remote/local and corrupt checkpoint fail closed. Mode switches requeue
+stored versions whose artifact `policy-version` differs from the current mode so a manual
+draft is judged after switching to judge mode and a judge draft is redrafted manual after
+switching back; interrupted drafted versions behave the same. Unsupported-claim drafts are held
+before pending-owner in manual mode. Retained or retry notices for jobs that leave the current
+scan (target disabled) are reported `skipped`/`target-disabled` and never sent. The offline demo also
 covers revision-limit exhaustion and interrupted mid-revision restart persistence with the fake
 opt-in judge, without any live GPT or network call.
 

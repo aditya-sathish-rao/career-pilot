@@ -64,6 +64,8 @@ export type OwnerDecisionOptions = {
   reason?: string
 }
 
+export type ApproveOptions = OwnerDecisionOptions & { digest: string }
+
 export type PendingNotice = {
   digest: string
   'queued-at': string
@@ -72,7 +74,7 @@ export type PendingNotice = {
 export type History = Pick<Ports, 'append' | 'latest'> & {
   pendingNotices: (jobId: string) => Promise<PendingNotice[]>
   owner: {
-    approve: (jobId: string, options?: OwnerDecisionOptions) => Promise<Event>
+    approve: (jobId: string, options: ApproveOptions) => Promise<Event>
     reject: (jobId: string, options?: OwnerDecisionOptions) => Promise<Event>
     requestChanges: (jobId: string, options?: OwnerDecisionOptions) => Promise<Event>
     confirmApplied: (jobId: string, options?: OwnerDecisionOptions) => Promise<Event>
@@ -569,7 +571,7 @@ export function create(options: HistoryOptions): History {
   const ownerAction = async (
     target: State,
     jobIdInput: string,
-    actionOptions: OwnerDecisionOptions = {},
+    actionOptions: OwnerDecisionOptions & { digest?: string } = {},
   ): Promise<Event> => {
     const jobId = parseJobId(jobIdInput)
     if (typeof actionOptions !== 'object' || actionOptions === null || Array.isArray(actionOptions)) {
@@ -582,7 +584,17 @@ export function create(options: HistoryOptions): History {
       const latestStored = record.events.length > 0 ? record.events[record.events.length - 1] : null
       const current = latestStored ? stripSource(latestStored) : null
       const from = current ? current.to : null
-      const digest = target === 'found' ? null : (current ? current.digest : null)
+      let digest: string | null
+      if (target === 'approved') {
+        // Approval binds to the exact version the owner reviewed. The owner
+        // states that digest at the boundary; the sameDigest transition
+        // guard then rejects an older digest as stale.
+        const expectedDigest = actionOptions.digest
+        if (typeof expectedDigest !== 'string') throw new HistoryError('invalid-digest')
+        digest = parseDigest(expectedDigest)
+      } else {
+        digest = target === 'found' ? null : (current ? current.digest : null)
+      }
       const event: Event = {
         'job-id': jobId,
         digest,

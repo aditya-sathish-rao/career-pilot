@@ -343,12 +343,12 @@ test('runner-level digest and approval path rejects changed artifacts and keeps 
   const result = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
   const job = result.jobs.find(item => item['job-id'] === 'demo:1')
   const digest = job.digest
-  await rejectsHistoryCode(h.history.owner.approve('demo:2'), 'illegal-transition')
+  await rejectsHistoryCode(h.history.owner.approve('demo:2', { digest: 'e'.repeat(64) }), 'illegal-transition')
 
   const editedRecord = JSON.parse(await readFile(job['record-path'], 'utf8'))
   editedRecord.kit.resume[0].text = 'Changed claim text on disk.'
   await writeFile(job['record-path'], JSON.stringify(editedRecord, null, 2) + '\n')
-  await rejectsHistoryCode(h.history.owner.approve('demo:1'), 'stale-digest')
+  await rejectsHistoryCode(h.history.owner.approve('demo:1', { digest }), 'stale-digest')
   assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
 
   const requeued = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
@@ -370,7 +370,7 @@ test('runner-level digest and approval path rejects changed artifacts and keeps 
   const h2 = await makeHarness(t)
   const second = await run(h2.profile, h2.ports, h2.local, null, h2.store, h2.clock)
   const job2 = second.jobs.find(item => item['job-id'] === 'demo:1')
-  const approved = await h2.history.owner.approve('demo:1', { reason: 'owner checked current artifact' })
+  const approved = await h2.history.owner.approve('demo:1', { digest: job2.digest, reason: 'owner checked current artifact' })
   assert.equal(approved.to, 'approved')
   assert.equal(approved.from, 'pending-owner')
   assert.equal(approved.digest, job2.digest)
@@ -439,7 +439,7 @@ test('missing pending-owner artifact requeues and redrafts while approved stays 
   assert.equal(redraftJob.digest, digest)
   assert.equal((await readApplicationVersion(h.artifactsRoot, 'demo:1', digest)).digest, digest)
 
-  const approved = await h.history.owner.approve('demo:1', { reason: 'owner approved recreated version' })
+  const approved = await h.history.owner.approve('demo:1', { digest, reason: 'owner approved recreated version' })
   assert.equal(approved.to, 'approved')
   const historyPath = join(h.historyRoot, 'jobs', createHash('sha256').update('demo:1').digest('hex') + '.json')
   const historyBefore = await readFile(historyPath, 'utf8')
@@ -699,7 +699,7 @@ test('profile changes leave approved versions immutable', async t => {
   const digest = job.digest
   const recordBefore = await readFile(job['record-path'], 'utf8')
   const pdfBefore = await readFile(job['pdf-path'])
-  const approved = await h.history.owner.approve('demo:1', { reason: 'owner approved immutable version' })
+  const approved = await h.history.owner.approve('demo:1', { digest, reason: 'owner approved immutable version' })
   assert.equal(approved.to, 'approved')
   const demo1HistoryPath = join(h.historyRoot, 'jobs', createHash('sha256').update('demo:1').digest('hex') + '.json')
   const historyBefore = await readFile(demo1HistoryPath, 'utf8')
@@ -984,4 +984,200 @@ test('invalid stores and ports fail closed and corrupt checkpoints are not overw
   await rejectsRunnerCode(run(h.profile, h.ports, h.local, null, h.store, h.clock), 'runner-corrupt')
   assert.equal(await readFile(join(h.stateRoot, 'checkpoint.json'), 'utf8'), '{broken checkpoint')
   assert.equal((await readdir(h.stateRoot)).includes('run.lock'), false)
+})
+
+test('W3-02 switching to judge mode requeues a manual pending-owner draft for judge review', async t => {
+  const h = await makeHarness(t)
+  const manual = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const manualJob = manual.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(manualJob.state, 'pending-owner')
+  assert.equal(manualJob.decision, 'draft')
+  assert.equal(h.counts.judge, 0)
+  const manualRecord = JSON.parse(await readFile(manualJob['record-path'], 'utf8'))
+  assert.equal(manualRecord['policy-version'], POLICY_VERSION_MANUAL)
+  const manualDigest = manualJob.digest
+
+  const seen = []
+  const remote = async (task, packet) => {
+    seen.push({ task, packet })
+    return passVerdict()
+  }
+  const judged = await run(h.profile, h.ports, h.local, remote, h.store, h.clock)
+  const judgedJob = judged.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.notEqual(judgedJob.state, 'pending-owner')
+  assert.equal(judgedJob.state, 'reviewed')
+  assert.equal(judgedJob.decision, 'draft')
+  assert.notEqual(judgedJob.digest, manualDigest)
+  assert.equal(h.counts.judge, 1)
+  assert.equal(seen.length, 1)
+  const judgedRecord = JSON.parse(await readFile(judgedJob['record-path'], 'utf8'))
+  assert.equal(judgedRecord['policy-version'], POLICY_VERSION_JUDGE)
+  assert.equal((await h.history.latest('demo:1')).to, 'reviewed')
+})
+
+test('W3-02 switching from judge to manual mode requeues instead of finishing without judge review', async t => {
+  const h = await makeHarness(t)
+  const remote = async () => passVerdict()
+  const first = await run(h.profile, h.ports, h.local, remote, h.store, h.clock)
+  const firstJob = first.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(firstJob.state, 'reviewed')
+  assert.equal(firstJob.decision, 'draft')
+  const firstRecord = JSON.parse(await readFile(firstJob['record-path'], 'utf8'))
+  assert.equal(firstRecord['policy-version'], POLICY_VERSION_JUDGE)
+  assert.equal(h.counts.judge, 1)
+
+  const second = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const secondJob = second.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(secondJob.state, 'pending-owner')
+  assert.equal(secondJob.decision, 'draft')
+  assert.equal(secondJob.reason, 'manual-review-queue')
+  assert.notEqual(secondJob.digest, firstJob.digest)
+  assert.equal(h.counts.judge, 1)
+  const secondRecord = JSON.parse(await readFile(secondJob['record-path'], 'utf8'))
+  assert.equal(secondRecord['policy-version'], POLICY_VERSION_MANUAL)
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+})
+
+test('W3-03 unsupported resume claims never reach human review in manual mode', async t => {
+  const h = await makeHarness(t)
+  const { mkdir } = await import('node:fs/promises')
+  const { createHash } = await import('node:crypto')
+  const { artifactPath } = await import('../drafting/index.ts')
+  const pdfBytes = Buffer.from('%PDF-1.7\nJob: demo:1\n- Managed 50 engineers for a small prototype.\n')
+  const pdfSha = createHash('sha256').update(pdfBytes).digest('hex')
+  const pdfPath = artifactPath(h.artifactsRoot, 'demo:1', pdfSha)
+  await mkdir(join(pdfPath, '..'), { recursive: true, mode: 0o700 })
+  await writeFile(pdfPath, pdfBytes, { mode: 0o600 })
+  const ports = {
+    ...h.basePorts,
+    draft: async (profile, job, match, local, feedback) => ({
+      'job-id': job.id,
+      resume: [{ text: 'Managed 50 engineers for a small prototype.', 'evidence-ids': ['p1'] }],
+      letter: [{ text: 'Built a personal HTTP server using Rust and Tokio.', 'evidence-ids': ['p1'] }],
+      answers: [],
+      'pdf-sha256': pdfSha,
+    }),
+  }
+  const result = await run(h.profile, ports, h.local, null, h.store, h.clock)
+  const job = result.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'held')
+  assert.equal(job.decision, 'error')
+  assert.equal(job.reason, 'unsupported-claim')
+  assert.equal(h.counts.transport, 0)
+  assert.equal(result.notices.length, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'held')
+  assert.deepEqual(await h.history.pendingNotices('demo:1'), [])
+})
+
+test('W3-03 level-promoted letter claims never reach human review in manual mode', async t => {
+  const h = await makeHarness(t)
+  const { mkdir } = await import('node:fs/promises')
+  const { createHash } = await import('node:crypto')
+  const { artifactPath } = await import('../drafting/index.ts')
+  const pdfBytes = Buffer.from('%PDF-1.7\nJob: demo:1\n- Worked as a senior production engineer.\n')
+  const pdfSha = createHash('sha256').update(pdfBytes).digest('hex')
+  const pdfPath = artifactPath(h.artifactsRoot, 'demo:1', pdfSha)
+  await mkdir(join(pdfPath, '..'), { recursive: true, mode: 0o700 })
+  await writeFile(pdfPath, pdfBytes, { mode: 0o600 })
+  const ports = {
+    ...h.basePorts,
+    draft: async (profile, job, match, local, feedback) => ({
+      'job-id': job.id,
+      resume: [{ text: 'Built a personal HTTP server using Rust and Tokio.', 'evidence-ids': ['p1'] }],
+      letter: [{ text: 'Worked as a senior production engineer.', 'evidence-ids': ['p1'] }],
+      answers: [],
+      'pdf-sha256': pdfSha,
+    }),
+  }
+  const result = await run(h.profile, ports, h.local, null, h.store, h.clock)
+  const job = result.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'held')
+  assert.equal(job.reason, 'unsupported-claim')
+  assert.equal(h.counts.transport, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'held')
+})
+
+test('W3-04 runner holds a kit whose mandatory not-optional question is unanswered', async t => {
+  const h = await makeHarness(t, { questions: ['Is salary disclosure not optional?'] })
+  const result = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const job = result.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(job.state, 'held')
+  assert.equal(job.reason, 'incomplete-kit')
+  assert.equal(h.counts.transport, 0)
+  assert.equal(result.notices.length, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'held')
+})
+
+test('W3-05 disabling a job target prevents retained and retry notifications', async t => {
+  const profile = structuredClone(fixture.profile)
+  const h = await makeHarness(t, { profile, failNotify: true })
+  const first = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const firstJob = first.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(firstJob.state, 'pending-owner')
+  assert.equal(first.notices.length, 1)
+  assert.equal(first.notices[0].status, 'failed')
+  assert.equal(first.notices[0].reason, 'unavailable')
+  assert.equal(h.counts.transport, 1)
+  assert.equal(h.transportCalls.length, 1)
+
+  h.transportState.fail = false
+  const disabledProfile = structuredClone(h.profile)
+  disabledProfile.skills[0].enabled = false
+  const second = await run(disabledProfile, h.ports, h.local, null, h.store, h.clock)
+  assert.equal(second.jobs.length, 0)
+  assert.deepEqual(second.plan, { titles: [], keywords: [], queries: [] })
+  assert.equal(h.counts.transport, 1)
+  assert.equal(h.transportCalls.length, 1)
+  assert.deepEqual(second.notices, [{ 'job-id': 'demo:1', digest: firstJob.digest, status: 'skipped', reason: 'target-disabled' }])
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
+
+  const third = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const thirdJob = third.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(thirdJob.decision, 'finished')
+  assert.equal(thirdJob.state, 'pending-owner')
+  assert.equal(thirdJob.digest, firstJob.digest)
+  assert.equal(h.counts.transport, 2)
+  assert.equal(h.transportCalls.length, 2)
+  assert.deepEqual(third.notices, [{ 'job-id': 'demo:1', digest: firstJob.digest, status: 'delivered', reason: null }])
+})
+
+test('W3-02 an interrupted judge-mode draft resumed in manual mode is requeued without judge review', async t => {
+  const h = await makeHarness(t)
+  const remote = async () => passVerdict()
+  let interrupted = false
+  const interruptPorts = {
+    ...h.basePorts,
+    append: async event => {
+      await h.basePorts.append(event)
+      if (!interrupted && event['job-id'] === 'demo:1' && event.from === 'selected' && event.to === 'drafted') {
+        interrupted = true
+        throw new Error('simulated restart after drafting')
+      }
+    },
+  }
+  await assert.rejects(run(h.profile, interruptPorts, h.local, remote, h.store, h.clock))
+  assert.equal((await h.history.latest('demo:1')).to, 'drafted')
+  const interruptedDigest = (await h.history.latest('demo:1')).digest
+  assert.equal(h.counts.judge, 0)
+
+  const resumed = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const resumedJob = resumed.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(resumedJob.state, 'selected')
+  assert.equal(resumedJob.decision, 'requeued')
+  assert.equal(resumedJob.reason, 'review-mode-changed')
+  assert.equal(resumedJob.digest, interruptedDigest)
+  assert.equal(h.counts.judge, 0)
+  assert.equal((await h.history.latest('demo:1')).to, 'selected')
+  assert.equal((await h.history.latest('demo:1')).reason, 'review-mode-changed')
+  assert.deepEqual(await h.history.pendingNotices('demo:1'), [])
+
+  const redrafted = await run(h.profile, h.ports, h.local, null, h.store, h.clock)
+  const redraftedJob = redrafted.jobs.find(item => item['job-id'] === 'demo:1')
+  assert.equal(redraftedJob.state, 'pending-owner')
+  assert.equal(redraftedJob.decision, 'draft')
+  assert.notEqual(redraftedJob.digest, interruptedDigest)
+  assert.equal(h.counts.judge, 0)
+  const redraftedRecord = JSON.parse(await readFile(redraftedJob['record-path'], 'utf8'))
+  assert.equal(redraftedRecord['policy-version'], POLICY_VERSION_MANUAL)
+  assert.equal((await h.history.latest('demo:1')).to, 'pending-owner')
 })

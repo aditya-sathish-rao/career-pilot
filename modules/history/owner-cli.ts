@@ -6,8 +6,9 @@ import type { HistoryClock } from './index.ts'
 import type { Event } from '../../contracts/v1.ts'
 
 const COMMANDS = new Set(['approve', 'reject', 'request-changes', 'confirm-applied', 'reopen'])
-const FLAGS = new Set(['--root', '--job-id', '--artifacts-root', '--reason-file', '--lock-timeout-ms'])
+const FLAGS = new Set(['--root', '--job-id', '--artifacts-root', '--reason-file', '--lock-timeout-ms', '--digest'])
 const FRESH_COMMANDS = new Set(['approve', 'confirm-applied'])
+const DIGEST_COMMANDS = new Set(['approve'])
 
 type ParsedCommand = {
   command: string
@@ -15,6 +16,7 @@ type ParsedCommand = {
   jobId: string
   artifactsRoot?: string
   reasonFile?: string
+  digest?: string
   lockTimeoutMs?: number
 }
 
@@ -48,6 +50,11 @@ const parseArgs = (argv: string[]): ParsedCommand => {
   if (root === undefined || jobId === undefined) throw new HistoryError('invalid-command')
   const artifactsRoot = flags.get('--artifacts-root')
   if (FRESH_COMMANDS.has(command) && artifactsRoot === undefined) throw new HistoryError('invalid-command')
+  // Approval binds to the exact version the owner reviewed; the owner
+  // states its digest explicitly on this trusted boundary.
+  const digest = flags.get('--digest')
+  if (command === 'approve' && digest === undefined) throw new HistoryError('invalid-command')
+  if (command !== 'approve' && digest !== undefined) throw new HistoryError('invalid-command')
   let lockTimeoutMs: number | undefined
   const lockRaw = flags.get('--lock-timeout-ms')
   if (lockRaw !== undefined) {
@@ -61,6 +68,7 @@ const parseArgs = (argv: string[]): ParsedCommand => {
     jobId,
     artifactsRoot,
     reasonFile: flags.get('--reason-file'),
+    digest,
     lockTimeoutMs,
   }
 }
@@ -100,7 +108,7 @@ export async function runOwnerCli(argv: string[], io: OwnerCliIo, deps: OwnerCli
   })
   let event: Event
   if (parsed.command === 'approve') {
-    event = await history.owner.approve(parsed.jobId, { reason })
+    event = await history.owner.approve(parsed.jobId, { reason, digest: parsed.digest as string })
   } else if (parsed.command === 'reject') {
     event = await history.owner.reject(parsed.jobId, { reason })
   } else if (parsed.command === 'request-changes') {

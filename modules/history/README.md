@@ -32,7 +32,7 @@ await history.pendingNotices('demo:1')
 `create` returns the `append` and `latest` ports plus owner-only operations:
 
 ```ts
-await history.owner.approve('demo:1', { reason: 'owner checked exact artifact' })
+await history.owner.approve('demo:1', { digest: '<digest-the-owner-reviewed>', reason: 'owner checked exact artifact' })
 await history.owner.reject('demo:1', { reason: 'private owner comment' })
 await history.owner.requestChanges('demo:1', { reason: 'private owner comment' })
 await history.owner.confirmApplied('demo:1', { reason: 'owner confirmed receipt' })
@@ -43,13 +43,16 @@ await history.owner.reopen('demo:1', { reason: 'owner reopened rejection' })
 model or worker cannot authorize approval, rejection, reopening or application by supplying an
 actor string. Owner operations build `actor: 'owner'` internally and use the `owner-cli` source.
 
-There is no injected digest provider. Approval and applied confirmation always recompute the
-application digest from the current artifact on disk under `artifactsRoot` for the current job
-id and digest. A missing `artifactsRoot`, missing files, or unreadable or malformed artifacts
-fail closed with `fresh-digest-unavailable`. Changed artifact content, or PDF bytes that no
-longer match `kit['pdf-sha256']`, fail with `stale-digest` and leave the history state and
-pending notice unchanged. A caller-supplied digest string cannot approve or confirm a changed
-artifact.
+There is no injected digest provider. Approval requires the owner to state the digest of the
+version they reviewed. The digest is validated at the boundary and the `sameDigest` transition
+guard then rejects an older version with `stale-digest`, leaving the history state and pending
+notice unchanged; a missing or malformed digest fails closed with `invalid-digest`. Approval and
+applied confirmation also always recompute the application digest from the current artifact on
+disk under `artifactsRoot` for the current job id and digest. A missing `artifactsRoot`, missing
+files, or unreadable or malformed artifacts fail closed with `fresh-digest-unavailable`. Changed
+artifact content, or PDF bytes that no longer match `kit['pdf-sha256']`, fail with `stale-digest`
+and leave the history state and pending notice unchanged. A caller-supplied digest string cannot
+approve or confirm a changed artifact.
 
 ## Canonical application digest
 

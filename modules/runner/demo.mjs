@@ -221,9 +221,10 @@ const makeCliIo = () => ({
   ask: async () => 'yes',
   write: text => { cliOutput.push(text) },
 })
+const mainDigest = mainJob.digest
 await assert.rejects(
   runOwnerCli(
-    ['approve', '--root', main.historyRoot, '--job-id', 'demo:1', '--artifacts-root', main.artifactsRoot],
+    ['approve', '--root', main.historyRoot, '--job-id', 'demo:1', '--artifacts-root', main.artifactsRoot, '--digest', mainDigest],
     makeCliIo(),
   ),
   error => error.code === 'stale-digest',
@@ -232,7 +233,7 @@ assert.equal((await main.history.latest('demo:1')).to, 'pending-owner')
 console.log('changed artifact approval rejected: stale-digest (state remains pending-owner)')
 await writeFile(mainJob['record-path'], originalRecordText)
 const approvedEvent = await runOwnerCli(
-  ['approve', '--root', main.historyRoot, '--job-id', 'demo:1', '--artifacts-root', main.artifactsRoot],
+  ['approve', '--root', main.historyRoot, '--job-id', 'demo:1', '--artifacts-root', main.artifactsRoot, '--digest', mainDigest],
   makeCliIo(),
 )
 assert.equal(approvedEvent.to, 'approved')

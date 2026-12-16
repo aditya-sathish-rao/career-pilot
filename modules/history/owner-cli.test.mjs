@@ -128,7 +128,7 @@ test('owner CLI refuses non-interactive sessions and cancelled confirmations wit
     await flowToReviewed(history, 'demo:1', digest, 1)
     const reviewed = await history.latest('demo:1')
 
-    const args = ['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot]
+    const args = ['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', digest]
     const nonInteractive = makeIo(false, ['yes'])
     await rejectsCode(runOwnerCli(args, nonInteractive.io, { clock: () => stamp(50) }), 'owner-session-required')
     assert.equal(nonInteractive.prompts.length, 0)
@@ -173,10 +173,10 @@ test('owner CLI rejects invalid commands, missing flags, caller digests and acto
       'approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--lock-timeout-ms', 'soon',
     ], io), 'invalid-command')
     await rejectsCode(runOwnerCli([
-      'approve', '--root', 'relative-root', '--job-id', 'demo:1', '--artifacts-root', artifactsRoot,
+      'approve', '--root', 'relative-root', '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', digest,
     ], makeIo(true, ['yes']).io, { clock: () => stamp(50) }), 'invalid-root')
     await rejectsCode(runOwnerCli([
-      'approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', 'relative-artifacts',
+      'approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', 'relative-artifacts', '--digest', digest,
     ], makeIo(true, ['yes']).io, { clock: () => stamp(50) }), 'invalid-root')
 
     assert.deepEqual(await history.latest('demo:1'), reviewed)
@@ -198,7 +198,7 @@ test('owner CLI performs decisions with private comments absent from output', as
 
     const approveRun = makeIo(true, ['yes'])
     const approved = await runOwnerCli([
-      'approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--reason-file', reasonPath,
+      'approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', versions['demo:1'].digest, '--reason-file', reasonPath,
     ], approveRun.io, { clock: () => stamp(60) })
     assert.deepEqual(approved, {
       'job-id': 'demo:1',
@@ -223,7 +223,7 @@ test('owner CLI performs decisions with private comments absent from output', as
     await writeFile(staleRecordPath, JSON.stringify(edited, null, 2) + '\n')
     const staleRun = makeIo(true, ['yes'])
     await rejectsCode(runOwnerCli([
-      'approve', '--root', root, '--job-id', 'demo:4', '--artifacts-root', artifactsRoot,
+      'approve', '--root', root, '--job-id', 'demo:4', '--artifacts-root', artifactsRoot, '--digest', versions['demo:4'].digest,
     ], staleRun.io, { clock: () => stamp(61) }), 'stale-digest')
     assert.equal((await history.latest('demo:4')).to, 'reviewed')
     assert.equal(staleRun.output.join('').includes(marker), false)
@@ -257,7 +257,7 @@ test('owner CLI performs decisions with private comments absent from output', as
     await rm(missingVersion.directory, { recursive: true, force: true })
     const missingRun = makeIo(true, ['yes'])
     await rejectsCode(runOwnerCli([
-      'approve', '--root', root, '--job-id', 'demo:5', '--artifacts-root', artifactsRoot,
+      'approve', '--root', root, '--job-id', 'demo:5', '--artifacts-root', artifactsRoot, '--digest', missingVersion.digest,
     ], missingRun.io, { clock: () => stamp(64) }), 'fresh-digest-unavailable')
     assert.equal((await history.latest('demo:5')).to, 'reviewed')
 
@@ -315,7 +315,7 @@ test('owner CLI handles pending-owner manual decisions and rejects changed artif
 
     const approveRun = makeIo(true, ['yes'])
     const approved = await runOwnerCli([
-      'approve', '--root', root, '--job-id', 'demo:p1', '--artifacts-root', artifactsRoot, '--reason-file', reasonPath,
+      'approve', '--root', root, '--job-id', 'demo:p1', '--artifacts-root', artifactsRoot, '--digest', approvedVersion.digest, '--reason-file', reasonPath,
     ], approveRun.io, { clock: () => stamp(70) })
     assert.equal(approved.from, 'pending-owner')
     assert.equal(approved.to, 'approved')
@@ -351,7 +351,7 @@ test('owner CLI handles pending-owner manual decisions and rejects changed artif
     await writeFile(recordPath, JSON.stringify(edited, null, 2) + '\n')
     const staleRun = makeIo(true, ['yes'])
     await rejectsCode(runOwnerCli([
-      'approve', '--root', root, '--job-id', 'demo:p4', '--artifacts-root', artifactsRoot,
+      'approve', '--root', root, '--job-id', 'demo:p4', '--artifacts-root', artifactsRoot, '--digest', staleVersion.digest,
     ], staleRun.io, { clock: () => stamp(73) }), 'stale-digest')
     assert.equal((await history.latest('demo:p4')).to, 'pending-owner')
     assert.equal(staleRun.output.join(''), '')
@@ -360,10 +360,34 @@ test('owner CLI handles pending-owner manual decisions and rejects changed artif
     await writeFile(recordPath, original)
     const restoredRun = makeIo(true, ['yes'])
     const restored = await runOwnerCli([
-      'approve', '--root', root, '--job-id', 'demo:p4', '--artifacts-root', artifactsRoot,
+      'approve', '--root', root, '--job-id', 'demo:p4', '--artifacts-root', artifactsRoot, '--digest', staleVersion.digest,
     ], restoredRun.io, { clock: () => stamp(74) })
     assert.equal(restored.from, 'pending-owner')
     assert.equal(restored.to, 'approved')
     assert.equal(restored.digest, staleVersion.digest)
+  })
+})
+
+test('W3-01 owner CLI requires the reviewed digest and rejects older versions', async () => {
+  await withRoot(async (root, artifactsRoot) => {
+    const first = await writeVersion(artifactsRoot, 'version one', 'demo:1')
+    const second = await writeVersion(artifactsRoot, 'version two', 'demo:1')
+    assert.notEqual(first.digest, second.digest)
+    const history = create({ root })
+    await flowToPendingOwner(history, 'demo:1', first.digest, 1)
+    const invalidated = sha('invalidation marker')
+    await history.append(event({ 'job-id': 'demo:1', digest: invalidated, from: 'pending-owner', to: 'selected', at: stamp(10), reason: 'artifact changed' }))
+    await history.append(event({ 'job-id': 'demo:1', digest: second.digest, from: 'selected', to: 'drafted', at: stamp(11), reason: 'redrafted' }))
+    await history.append(event({ 'job-id': 'demo:1', digest: second.digest, from: 'drafted', to: 'pending-owner', at: stamp(12), reason: 'manual review queue' }))
+
+    await rejectsCode(runOwnerCli(['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot], makeIo(true, ['yes']).io, { clock: () => stamp(60) }), 'invalid-command')
+    await rejectsCode(runOwnerCli(['reject', '--root', root, '--job-id', 'demo:1', '--digest', second.digest], makeIo(true, ['yes']).io, { clock: () => stamp(60) }), 'invalid-command')
+    await rejectsCode(runOwnerCli(['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', first.digest], makeIo(true, ['yes']).io, { clock: () => stamp(61) }), 'stale-digest')
+    assert.equal((await history.latest('demo:1')).to, 'pending-owner')
+    assert.equal((await history.latest('demo:1')).digest, second.digest)
+    const approved = await runOwnerCli(['approve', '--root', root, '--job-id', 'demo:1', '--artifacts-root', artifactsRoot, '--digest', second.digest], makeIo(true, ['yes']).io, { clock: () => stamp(62) })
+    assert.equal(approved.to, 'approved')
+    assert.equal(approved.digest, second.digest)
+    assert.equal((await history.latest('demo:1')).to, 'approved')
   })
 })

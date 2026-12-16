@@ -51,6 +51,14 @@ const HANDLE_PATTERN = /(?<![\w.])@[A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,28}[A-Za-z0-9
 const OBFUSCATED_CONTACT_PATTERN = /[\[(]\s*(?:at|dot)\s*[\])]/i
 const OBFUSCATED_EMAIL_PATTERN = /\b[\w.+-]+\s+(?:at|\(at\)|\[at\])\s+[\w-]+\s+(?:dot|\(dot\)|\[dot\])\s+[a-z]{2,}\b/i
 
+function isOptionalQuestion(question: string): boolean {
+  // Only an explicit optional marker counts; "not optional" (any case or
+  // punctuation) keeps the question mandatory. Keep identical to
+  // modules/runner/index.ts.
+  if (/\bnot[\s-]*optional\b/i.test(question)) return false
+  return /\boptional\b/i.test(question)
+}
+
 const SAFE_ERROR_CODES = new Set([
   'refused',
   'timeout',
@@ -506,7 +514,7 @@ function buildReviewPacket(job: Job, kit: Kit, evidence: Evidence[], digest: str
         addUnique(issues, `invalid question at ${path}`)
         continue
       }
-      const optional = /\boptional\b/i.test(entry.question)
+      const optional = isOptionalQuestion(entry.question)
       const question = sanitizeField(entry.question, `${path}.question`)
       if (entry.answer === null || entry.answer === undefined) {
         if (!optional) addUnique(issues, `unanswered question: ${brief(question)}`)

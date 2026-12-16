@@ -50,6 +50,13 @@ test('C1: parseKit rejects extra fields, dangling fact IDs and unknown versions 
   }
 })
 
+test('C1: parseKit rejects dangling requirement-id even when requirements are held', () => {
+  const kit = JSON.parse(JSON.stringify(validKit))
+  kit.requirements = {status: 'held', reasons: [{code: 'blocked', message: 'Requirements held'}]}
+  kit.selection = {status: 'ready', items: [{'requirement-id': 'req-bogus', 'fact-ids': ['fact-1'], gaps: []}]}
+  assert.equal(codeOf(() => parseKit(kit)), 'dangling-requirement-id')
+})
+
 test('C3: every published stage fixture pair parses or rejects as labelled', () => {
   const parsers = {requirements: parseRequirements, selection: parseSelection, draft: parseDraft, answers: parseAnswers}
   for (const name of readdirSync(dir).sort()) {

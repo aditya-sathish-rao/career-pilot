@@ -269,7 +269,7 @@ export function parseKit(input: unknown): Kit {
     return {id, text: nonEmptyString(fact.text)}
   })
   const requirements = parseRequirements(input.requirements)
-  const requirementIds = requirements.status === 'ready' ? requirements.items.map(item => item.id) : undefined
+  const requirementIds = requirements.status === 'ready' ? requirements.items.map(item => item.id) : []
   const selection = parseSelection(input.selection, {'requirement-ids': requirementIds, 'fact-ids': [...factIds]})
   const draft = parseDraft(input.draft, {'fact-ids': [...factIds]})
   const answers = parseAnswers(input.answers, {'fact-ids': [...factIds]})

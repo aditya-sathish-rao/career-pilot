@@ -216,6 +216,34 @@ test('checkbox with declared options only accepts values in the option set', () 
   ])
 })
 
+test('checkbox without declared options accepts boolean values', () => {
+  const result = proposeAnswers({
+    fields: [
+      { id: 'subscribe', type: 'checkbox', required: false },
+      { id: 'remote', type: 'checkbox', required: true }
+    ]
+  }, [
+    { 'field-id': 'subscribe', value: true, source: 'fact:sub', 'owner-decision': 'approved' },
+    { 'field-id': 'remote', value: false, source: 'fact:remote', 'owner-decision': 'approved' }
+  ])
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(result.answers, [
+    { 'field-id': 'subscribe', value: true, source: 'fact:sub', 'owner-decision': 'approved' },
+    { 'field-id': 'remote', value: false, source: 'fact:remote', 'owner-decision': 'approved' }
+  ])
+})
+
+test('checkbox without declared options rejects non-boolean values', () => {
+  const result = proposeAnswers({
+    fields: [{ id: 'subscribe', type: 'checkbox', required: true }]
+  }, [
+    { 'field-id': 'subscribe', value: 'yes', source: 'fact:sub', 'owner-decision': 'approved' }
+  ])
+  assert.equal(result.status, 'held')
+  assert.ok(result.held.some(h => h['field-id'] === 'subscribe' && h.code === 'invalid-value'))
+  assert.deepEqual(result.answers, [])
+})
+
 test('empty approved string is emitted for optional text/textarea, held for required', () => {
   const result = proposeAnswers({
     fields: [

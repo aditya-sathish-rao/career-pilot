@@ -207,9 +207,14 @@ export function proposeAnswers(snapshot: unknown, approvedResponses: unknown): A
         heldFields.push(held(field.id, 'invalid-option', `value for ${field.id} is not a snapshot option`))
         continue
       }
-    } else if (field.type === 'checkbox' && field.options) {
-      if (typeof value !== 'string' || !field.options.includes(value)) {
-        heldFields.push(held(field.id, 'invalid-option', `value for ${field.id} is not a snapshot option`))
+    } else if (field.type === 'checkbox') {
+      if (field.options) {
+        if (typeof value !== 'string' || !field.options.includes(value)) {
+          heldFields.push(held(field.id, 'invalid-option', `value for ${field.id} is not a snapshot option`))
+          continue
+        }
+      } else if (typeof value !== 'boolean') {
+        heldFields.push(held(field.id, 'invalid-value', `value for ${field.id} is not a boolean`))
         continue
       }
     } else if (field.type === 'number') {

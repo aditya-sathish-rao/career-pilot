@@ -41,7 +41,8 @@ Stable held codes: `sensitive-field`, `legal-field`,
   value's JS type (numbers are never coerced from strings), select/radio
   values are in the snapshot option set (a select/radio field with no
   options accepts no value), checkbox values are in the option set when
-  options are declared, `owner-decision` is absent or `'approved'`, and a
+  options are declared and must be boolean `true`/`false` when no options
+  are declared, `owner-decision` is absent or `'approved'`, and a
   non-empty `source` is present.
 - Sensitive and legal fields are never auto-filled, even with an approved
   response. A classifier match on a required field, or on any field with a

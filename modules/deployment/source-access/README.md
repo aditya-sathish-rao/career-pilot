@@ -61,7 +61,8 @@ request/options argument throws (code `invalid-options`).
    `cached: true` with no new reservation. Empty successes are cached too.
 3. Otherwise reserve before dispatch: under an exclusive on-disk lock
    (`.source-access.lock`, owned by a unique token, stale after 5s when its
-   owner is gone), the per-packet reservation
+   owner is gone; reclaiming a stale lock is serialized by a
+   `.source-access.lock.reclaim` gate directory), the per-packet reservation
    `{key, at, state: 'pending'}` and the daily call count are persisted
    atomically, then the lock is released and transport runs. Parallel
    callers - in this process or separate processes sharing `root` -
@@ -97,6 +98,7 @@ node --test modules/deployment/source-access/*.test.mjs
 
 Synthetic fakes only: injected transport and clock, temporary roots.
 The suite covers the last-allowance race in-process and across real
-child processes, disabled/absent configuration, cache reuse and expiry,
-covered-board skipping, sanitization, failure consumption, timeout,
-UTC rollover, corrupt-store fail-closed, and replay determinism.
+child processes (including stale-lock reclaim), disabled/absent
+configuration, cache reuse and expiry, covered-board skipping,
+sanitization, failure consumption, timeout, UTC rollover, corrupt-store
+fail-closed, and replay determinism.

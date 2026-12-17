@@ -13,7 +13,7 @@ Vault-backed transport is owned outside this repo, see
 cited `Evidence[]` and caller digest (same order as `Ports.judge`), plus:
 
 - `transport` - injected fake/real transport receiving one redacted packet
-  (shape defined by `modules/review`). Required only when enabled.
+  (shape defined by `modules/review`). Required only when `optIn` is `true`.
 - `optIn` - explicit opt-in, default `false`.
 - `required` - default `false`. When `true`, a disabled judge holds instead
   of returning the manual default, so a required review is never silently

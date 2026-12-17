@@ -30,7 +30,7 @@ export type QuerySourceOptions = {
   limit?: number
   cacheTtlMs?: number
   timeoutMs?: number
-  approvedQueries?: string[]
+  approvedQueries: string[]
   coveredBoards?: string[]
 }
 
@@ -131,21 +131,53 @@ function saveLedger(root: string, ledger: Ledger): void {
   renameSync(temp, path)
 }
 
+type LockInfo = {token: string, pid: number}
+
+function readLockInfo(lockPath: string): LockInfo | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(lockPath, 'utf8'))
+    if (!isRecord(parsed) || typeof parsed.token !== 'string') return null
+    return {token: parsed.token, pid: typeof parsed.pid === 'number' ? parsed.pid : 0}
+  } catch {
+    return null
+  }
+}
+
+function processAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+function removeStaleLock(lockPath: string): void {
+  const info = readLockInfo(lockPath)
+  if (info && processAlive(info.pid)) return
+  const stat = statSync(lockPath)
+  if (Date.now() - stat.mtimeMs <= LOCK_STALE_MS) return
+  const again = readLockInfo(lockPath)
+  if (info === null ? again !== null : again === null || again.token !== info.token) return
+  unlinkSync(lockPath)
+}
+
 async function withLock<T>(root: string, fn: () => T): Promise<T> {
   mkdirSync(root, {recursive: true, mode: 0o700})
   const lockPath = join(root, LOCK)
   const deadline = Date.now() + LOCK_WAIT_MS
+  const token = randomUUID()
+  const payload = JSON.stringify({token, pid: process.pid} satisfies LockInfo)
   let fd: number | undefined
   for (;;) {
     try {
       fd = openSync(lockPath, 'wx', 0o600)
-      writeSync(fd, String(Date.now()))
+      writeSync(fd, payload)
       break
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw codedError('store-unavailable')
-      try {
-        if (Date.now() - statSync(lockPath).mtimeMs > LOCK_STALE_MS) unlinkSync(lockPath)
-      } catch { /* lock released concurrently */ }
+      try { removeStaleLock(lockPath) } catch { /* lock released concurrently */ }
       if (Date.now() > deadline) throw codedError('store-unavailable')
       await sleep(10)
     }
@@ -154,7 +186,9 @@ async function withLock<T>(root: string, fn: () => T): Promise<T> {
     return fn()
   } finally {
     if (fd !== undefined) { try { closeSync(fd) } catch { /* ignore */ } }
-    try { unlinkSync(lockPath) } catch { /* ignore */ }
+    try {
+      if (readLockInfo(lockPath)?.token === token) unlinkSync(lockPath)
+    } catch { /* ignore */ }
   }
 }
 
@@ -166,15 +200,11 @@ function failure(code: 'transport-error' | 'invalid-result' | 'timeout' | 'store
   return {status: 'error', results: [], cached: false, reserved, code}
 }
 
-function sanitize(request: SourceQuery, options: QuerySourceOptions): SourcePacket | null {
+function sanitize(request: SourceQuery, approvedQueries: string[]): SourcePacket | null {
   if (typeof request.query !== 'string') return null
   const query = normalize(request.query)
   if (!QUERY_RE.test(query)) return null
-  if (options.approvedQueries !== undefined) {
-    if (!Array.isArray(options.approvedQueries) ||
-        options.approvedQueries.some(q => typeof q !== 'string')) return null
-    if (!options.approvedQueries.map(normalize).includes(query)) return null
-  }
+  if (!approvedQueries.map(normalize).includes(query)) return null
   const packet: SourcePacket = {query, type: 'lite', numResults: 5}
   if (request.domains !== undefined) {
     if (!Array.isArray(request.domains) || request.domains.some(d => typeof d !== 'string')) return null
@@ -198,12 +228,14 @@ function isStalePending(reservation: Reservation, nowMs: number, timeoutMs: numb
 
 export async function querySource(request: SourceQuery, options: QuerySourceOptions): Promise<QuerySourceResult> {
   if (!isRecord(request) || !isRecord(options)) throw codedError('invalid-options')
+  if (options.enabled !== undefined && typeof options.enabled !== 'boolean') return failure('invalid-options', false)
   if (options.enabled === false) return unavailable('disabled')
   if (typeof options.transport !== 'function') return unavailable('missing-transport')
   const transport = options.transport
   const clock = options.clock ?? (() => new Date())
   if (typeof clock !== 'function') return failure('invalid-clock', false)
-  const now = clock()
+  let now: Date
+  try { now = clock() } catch { return failure('invalid-clock', false) }
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) return failure('invalid-clock', false)
   const limit = options.limit ?? DEFAULT_LIMIT
   if (!Number.isInteger(limit) || limit < 1) return failure('invalid-options', false)
@@ -213,10 +245,19 @@ export async function querySource(request: SourceQuery, options: QuerySourceOpti
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return failure('invalid-options', false)
   if (typeof options.root !== 'string' || !options.root.trim()) return failure('invalid-options', false)
+  if (options.coveredBoards !== undefined &&
+      (!Array.isArray(options.coveredBoards) || options.coveredBoards.some(b => typeof b !== 'string'))) {
+    return failure('invalid-options', false)
+  }
+  const approvedQueries = options.approvedQueries
+  if (!Array.isArray(approvedQueries) || approvedQueries.length === 0 ||
+      approvedQueries.some(q => typeof q !== 'string')) {
+    return failure('invalid-options', false)
+  }
   const root = options.root
-  const packet = sanitize(request, options)
+  const packet = sanitize(request, approvedQueries)
   if (packet === null) return unavailable('invalid-query')
-  if (request.board && Array.isArray(options.coveredBoards) && options.coveredBoards.includes(request.board)) {
+  if (request.board && options.coveredBoards !== undefined && options.coveredBoards.includes(request.board)) {
     return {status: 'skipped-covered', results: [], cached: false, reserved: false}
   }
   const nowMs = +now
@@ -271,6 +312,7 @@ export async function querySource(request: SourceQuery, options: QuerySourceOpti
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let rows: {url: string, title: string, verified: boolean}[] | null = null
+  let timedOut = false
   let code: 'transport-error' | 'invalid-result' | 'timeout' = 'transport-error'
   try {
     const pending = Promise.resolve(transport(packet, controller.signal))
@@ -279,6 +321,7 @@ export async function querySource(request: SourceQuery, options: QuerySourceOpti
       pending,
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
+          timedOut = true
           controller.abort()
           const error = new Error('timeout') as Error & {name: string}
           error.name = 'TimeoutError'
@@ -289,7 +332,7 @@ export async function querySource(request: SourceQuery, options: QuerySourceOpti
     rows = parseRows(raw)
     if (rows === null) code = 'invalid-result'
   } catch (error) {
-    code = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'transport-error'
+    code = timedOut || (error instanceof Error && error.name === 'TimeoutError') ? 'timeout' : 'transport-error'
   } finally {
     if (timer !== undefined) clearTimeout(timer)
   }

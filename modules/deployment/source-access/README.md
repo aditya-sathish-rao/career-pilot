@@ -11,14 +11,19 @@ callers keep native results on every non-`ok` outcome.
 querySource(
   {query, domains?, location?, board?},
   {root, enabled?, transport?, clock?, limit?, cacheTtlMs?, timeoutMs?,
-   approvedQueries?, coveredBoards?},
+   approvedQueries, coveredBoards?},
 ): Promise<QuerySourceResult>
 ```
 
 - `root` - private state root. The store is `source-access.json` there,
   written atomically (temp file + rename, mode `0600`).
+- `approvedQueries` is required and must be a non-empty list of strings;
+  it is the outbound allowlist boundary for normalized queries. Missing,
+  empty, or malformed values fail closed with `invalid-options`.
 - `enabled: false` or a missing/non-function `transport` means the optional
   source is not configured: the call returns unavailable and spends nothing.
+  Malformed `enabled` or `coveredBoards` values fail closed with
+  `invalid-options`.
 - `transport(packet, signal)` is injected (a fake in tests). The packet is
   exactly `{query, type: 'lite', numResults: 5, includeDomains?, userLocation?}`
   built from the sanitized request - no other request fields are forwarded.
@@ -34,14 +39,14 @@ querySource(
 | `skipped-covered` | - | request `board` is in `coveredBoards` (a successful direct scan); zero transport, zero quota |
 | `unavailable` | `disabled` | `enabled === false`; zero transport |
 | `unavailable` | `missing-transport` | no transport configured; zero reservation |
-| `unavailable` | `invalid-query` | query failed sanitization or the approved-queries allowlist; zero transport |
+| `unavailable` | `invalid-query` | query failed sanitization or is absent from the required approved-queries allowlist; zero transport |
 | `unavailable` | `quota-exhausted` | daily allowance already spent (including reservations) |
 | `unavailable` | `in-flight` | an identical packet is already reserved and pending |
 | `error` | `transport-error` | transport threw; the reservation stays spent |
 | `error` | `invalid-result` | transport returned rows that fail validation; reservation stays spent |
 | `error` | `timeout` | transport exceeded `timeoutMs`; reservation stays spent |
 | `error` | `store-unavailable` | reservation store unreadable/corrupt or lock timed out; fails closed |
-| `error` | `invalid-clock`, `invalid-options` | bad injected clock or numeric options |
+| `error` | `invalid-clock`, `invalid-options` | bad injected clock or required/malformed options |
 
 Operational failures are returned, never thrown, so an optional-source
 failure cannot block the native desktop path. Only a non-record
@@ -55,7 +60,8 @@ request/options argument throws (code `invalid-options`).
 2. Valid cache next: a cached success younger than `cacheTtlMs` returns
    `cached: true` with no new reservation. Empty successes are cached too.
 3. Otherwise reserve before dispatch: under an exclusive on-disk lock
-   (`.source-access.lock`, stale after 5s), the per-packet reservation
+   (`.source-access.lock`, owned by a unique token, stale after 5s when its
+   owner is gone), the per-packet reservation
    `{key, at, state: 'pending'}` and the daily call count are persisted
    atomically, then the lock is released and transport runs. Parallel
    callers - in this process or separate processes sharing `root` -
@@ -74,13 +80,14 @@ request/options argument throws (code `invalid-options`).
 ## Sanitization
 
 Queries are lowercased, whitespace-collapsed, and must match
-`^[a-z0-9][a-z0-9 _.+#-]{0,95}$` - emails, URLs, and free-form candidate
-text are rejected as `invalid-query`. If `approvedQueries` is given, the
-normalized query must also be in that list. Domains must be public HTTPS
-hostnames (same rule as the existing Exa adapter); location is a
-two-letter code stored uppercase. Extra request fields (for example a
-resume or candidate name passed by a buggy caller) are never forwarded -
-the transport receives only the packet built above.
+`^[a-z0-9][a-z0-9 _.+#-]{0,95}$`. The required non-empty `approvedQueries`
+allowlist is the outbound boundary: a normalized query not in that list is
+rejected as `invalid-query` with zero transport calls, so free-form
+candidate identifiers or unapproved terms never reach transport. Domains
+must be public HTTPS hostnames (same rule as the existing Exa adapter);
+location is a two-letter code stored uppercase. Extra request fields (for
+example a resume or candidate name passed by a buggy caller) are never
+forwarded - the transport receives only the packet built above.
 
 ## Tests
 

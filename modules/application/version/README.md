@@ -9,8 +9,9 @@ interfaces in `contracts/v1.ts` are unchanged.
 ## Exports (`index.ts`)
 
 - `buildManifest(input)` - validate builder input, return the `Manifest`.
-  A built manifest is also valid input (idempotent replay); derived fields
-  carried on it must recompute or the build fails.
+  A built manifest is also valid input (idempotent replay), but manifest-shaped
+  input must carry every required manifest field (only `pdfBytes` is optional)
+  and its derived fields must recompute or the build fails.
 - `parseManifest(input)` - validate a manifest as untrusted input.
 - `digestKit(input)` - SHA-256 hex of the canonical v2 manifest built from
   builder input (or replayed from a built manifest).
@@ -46,7 +47,8 @@ stripped recursively before validation - the same set W5-C strips.
 ## Errors (stable `code` on `Error`)
 
 `extra-field`, `invalid-record`, `unknown-schema-version`,
-`dangling-fact-id`, `unsupported-value` (from W5-C / this module's boundary),
+`dangling-fact-id`, `dangling-requirement-id`, `unsupported-value` (from
+W5-C / this module's boundary),
 plus `pdf-hash-mismatch` (supplied `pdfBytes` do not hash to the kit's
 `pdf-sha256` - a stale kit hash is rejected, never silently replaced) and
 `manifest-mismatch` (a manifest's `selected-facts`, `kit-digest` or

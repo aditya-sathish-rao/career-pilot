@@ -18,6 +18,7 @@
 // the only filesystem access is the injected readFile/writeFile pair.
 
 import {createHash} from 'node:crypto'
+import {identify} from '../../discovery/portals/index.ts'
 
 export type PortalAddition = {
   name: string
@@ -47,12 +48,6 @@ export type FileSystem = {
 
 type Dict = Record<string, unknown>
 
-const PROVIDER_HOSTS: Record<string, string[]> = {
-  greenhouse: ['greenhouse.io', 'boards.greenhouse.io', 'job-boards.greenhouse.io'],
-  gh: ['greenhouse.io', 'boards.greenhouse.io', 'job-boards.greenhouse.io'],
-  lever: ['lever.co', 'jobs.lever.co'],
-  ashby: ['ashbyhq.com', 'jobs.ashbyhq.com'],
-}
 const CANONICAL_PROVIDER: Record<string, string> = {
   gh: 'greenhouse',
   greenhouse: 'greenhouse',
@@ -60,7 +55,6 @@ const CANONICAL_PROVIDER: Record<string, string> = {
   ashby: 'ashby',
 }
 const CANDIDATE_FIELDS = new Set(['name', 'provider', 'careers_url', 'enabled'])
-const SLUG = /^[a-z0-9][a-z0-9_-]{0,99}$/i
 
 function isRecord(value: unknown): value is Dict {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -81,28 +75,20 @@ const hasControl = (value: string) => /[\x00-\x1f\x7f]/.test(value)
 // job URLs under a board collapse onto the board itself.
 function boardIdentity(url: unknown): {provider: string, slug: string, key: string, url: string} | null {
   if (typeof url !== 'string' || hasControl(url) || url !== url.trim()) return null
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return null
+  const link = identify(url)
+  if (!link) return null
+  const separator = link.key.indexOf(':')
+  return {
+    provider: link.provider,
+    slug: link.key.slice(separator + 1),
+    key: link.key,
+    url: link.careers_url,
   }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return null
-  const slug = parsed.pathname.split('/').filter(Boolean)[0] ?? ''
-  if (!SLUG.test(slug)) return null
-  for (const [alias, hosts] of Object.entries(PROVIDER_HOSTS)) {
-    if (hosts.includes(parsed.hostname)) {
-      const provider = CANONICAL_PROVIDER[alias]
-      const canonical = parsed.origin + '/' + slug
-      return {provider, slug: slug.toLowerCase(), key: provider + ':' + slug.toLowerCase(), url: canonical}
-    }
-  }
-  return null
 }
 
 // Validate the original file against the pinned format and locate the
 // tracked_companies body. Returns insertion offset, or issue codes.
-function inspectOriginal(text: string): {issues: string[], offset: number} {
+function inspectOriginal(text: string): {issues: string[], offset: number, bodyStart: number} {
   const issues: string[] = []
   if (text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
     issues.push('invalid-original')
@@ -110,12 +96,12 @@ function inspectOriginal(text: string): {issues: string[], offset: number} {
   const headers = [...text.matchAll(/^tracked_companies:[ \t]*(?:#.*)?$/gm)]
   if (headers.length === 0) issues.push('missing-tracked-companies')
   if (headers.length > 1) issues.push('multiple-tracked-companies')
-  if (issues.length) return {issues, offset: -1}
+  if (issues.length) return {issues, offset: -1, bodyStart: -1}
 
   const header = headers[0]
   const start = header.index + header[0].length + 1 // step over the newline
   if (start > text.length || (start !== text.length && text[start - 1] !== '\n')) {
-    return {issues: ['invalid-original'], offset: -1}
+    return {issues: ['invalid-original'], offset: -1, bodyStart: -1}
   }
   const rest = text.slice(start)
   const body = rest.split(/^(?=[^\s#])/m)[0]
@@ -124,26 +110,53 @@ function inspectOriginal(text: string): {issues: string[], offset: number} {
     issues.push('unsupported-layout')
   }
   if (!text.slice(0, offset).endsWith('\n')) issues.push('invalid-original')
-  return {issues, offset}
+  return {issues, offset, bodyStart: start}
 }
 
 // Parse the simple two-space entries already present, for duplicate
-// detection. Values may be plain or JSON-quoted. Unknown continuation
+// detection. Values may be plain, single-quoted or double-quoted YAML
+// scalars, optionally followed by an inline comment. Unknown continuation
 // keys are ignored here: structural layout was already validated.
 function existingEntries(text: string): {name: string, key: string | null, url: string}[] {
   const entries: {name: string, key: string | null, url: string}[] = []
   let current: {name: string, key: string | null, url: string} | null = null
   const valueOf = (raw: string) => {
     const trimmed = raw.trim()
-    if (trimmed.startsWith('"')) {
-      try {
-        const parsed: unknown = JSON.parse(trimmed)
-        return typeof parsed === 'string' ? parsed : trimmed
-      } catch {
-        return trimmed
+    if (trimmed.startsWith("'")) {
+      let value = ''
+      for (let index = 1; index < trimmed.length; index++) {
+        const char = trimmed[index]
+        if (char === "'") {
+          if (trimmed[index + 1] === "'") {
+            value += "'"
+            index++
+            continue
+          }
+          if (/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) return value
+          break
+        }
+        value += char
       }
+      return trimmed
     }
-    return trimmed
+    if (trimmed.startsWith('"')) {
+      for (let index = 1; index < trimmed.length; index++) {
+        if (trimmed[index] === '\\') {
+          index++
+          continue
+        }
+        if (trimmed[index] !== '"') continue
+        if (!/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) break
+        try {
+          const parsed: unknown = JSON.parse(trimmed.slice(0, index + 1))
+          if (typeof parsed === 'string') return parsed
+        } catch {}
+        break
+      }
+      return trimmed
+    }
+    const comment = trimmed.search(/(^|[ \t])#/)
+    return (comment === -1 ? trimmed : trimmed.slice(0, comment)).trimEnd()
   }
   for (const line of text.split('\n')) {
     const entryMatch = /^  - ([^:]+):\s?(.*)$/.exec(line)
@@ -238,13 +251,13 @@ export function planAppend(options: {original: unknown, candidate: unknown}): Ap
   if (checked.issues.length || !checked.addition || !checked.identity) {
     return makePlan('invalid', before, before, null, checked.issues)
   }
-  const entries = existingEntries(before.slice(0, inspected.offset))
+  const entries = existingEntries(before.slice(inspected.bodyStart, inspected.offset))
   const key = checked.identity.key
   const url = checked.identity.url
   const isDuplicate = entries.some(entry =>
     entry.key === key ||
     (entry.url !== '' && normalizeName(entry.url.replace(/\/+$/, '')) === normalizeName(url)))
-  if (isDuplicate || before.includes(checked.addition)) {
+  if (isDuplicate) {
     return makePlan('duplicate', before, before, null, [])
   }
   if (entries.some(entry => normalizeName(entry.name) === normalizeName(checked.name))) {

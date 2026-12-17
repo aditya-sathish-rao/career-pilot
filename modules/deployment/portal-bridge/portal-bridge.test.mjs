@@ -89,6 +89,34 @@ test('C2 duplicate by provider slug against a quoted existing entry', () => {
   assert.equal(plan.after, existing)
 })
 
+test('C2 duplicate detection decodes single-quoted and commented YAML scalars', () => {
+  const cases = [
+    "tracked_companies:\n  - name: Luna\n    careers_url: 'https://jobs.lever.co/luna'\n",
+    'tracked_companies:\n  - name: Luna\n    careers_url: https://jobs.lever.co/luna # main\n',
+    "tracked_companies:\n  - name: 'Luna Labs Inc' # main\n    careers_url: 'https://jobs.lever.co/luna' # board\n",
+    'tracked_companies:\n  - name: Luna Labs Inc\n    careers_url: "https://jobs.lever.co/luna" # board\n',
+  ]
+  for (const existing of cases) {
+    const plan = planAppend({original: existing, candidate: {
+      name: 'Luna Labs Inc', provider: 'lever', careers_url: 'https://jobs.lever.co/luna',
+    }})
+    assert.equal(plan.status, 'duplicate', existing)
+    assert.equal(plan.changed, false, existing)
+    assert.equal(plan.after, existing, existing)
+    assert.deepEqual(plan.issues, [], existing)
+  }
+})
+
+test('C2 duplicate-name also decodes single-quoted and commented names', () => {
+  const existing = 'tracked_companies:\n' +
+    "  - name: 'Luna Labs' # main\n" +
+    '    careers_url: https://jobs.lever.co/other\n'
+  const plan = planAppend({original: existing, candidate})
+  assert.equal(plan.status, 'invalid')
+  assert.ok(plan.issues.includes('duplicate-name'))
+  assert.equal(plan.after, existing)
+})
+
 test('C3 failed validation retains original bytes and writes nothing (table-driven)', () => {
   const cases = [
     ['unsupported-provider', {...candidate, provider: 'custom'}],
@@ -96,6 +124,9 @@ test('C3 failed validation retains original bytes and writes nothing (table-driv
     ['invalid-careers-url', {...candidate, careers_url: 'https://user:pw@jobs.lever.co/luna'}],
     ['invalid-careers-url', {...candidate, careers_url: 'not a url'}],
     ['provider-url-mismatch', {...candidate, careers_url: 'https://jobs.ashbyhq.com/luna'}],
+    ['invalid-careers-url', {...candidate, careers_url: 'https://lever.co/luna'}],
+    ['invalid-careers-url', {...candidate, provider: 'greenhouse', careers_url: 'https://greenhouse.io/sol'}],
+    ['invalid-careers-url', {...candidate, provider: 'ashby', careers_url: 'https://ashbyhq.com/luna'}],
     ['invalid-name', {...candidate, name: '  '}],
     ['invalid-name', {...candidate, name: 'Luna\nLabs'}],
     ['invalid-name', {...candidate, name: 'Luna\x00Labs'}],
@@ -143,6 +174,23 @@ test('C3 a same-name different-board addition is held, not appended', () => {
   assert.equal(plan.status, 'invalid')
   assert.ok(plan.issues.includes('duplicate-name'))
   assert.equal(plan.after, original)
+})
+
+test('C2 entries outside the tracked_companies body do not affect planning', () => {
+  const other = 'tracked_companies:\n' +
+    '  - name: Luna\n' +
+    '    careers_url: https://jobs.lever.co/other\n'
+  const originalWithPreamble = 'exclusions:\n' +
+    '  - name: Luna Labs Inc\n' +
+    '  - name: "Luna Labs"\n' +
+    '    provider: lever\n' +
+    '    careers_url: "https://jobs.lever.co/luna"\n' +
+    '    enabled: true\n' +
+    other
+  const plan = planAppend({original: originalWithPreamble, candidate})
+  assert.equal(plan.status, 'added')
+  assert.equal(plan.changed, true)
+  assert.equal(plan.after, originalWithPreamble.replace(other, other + addition))
 })
 
 test('C4 deterministic: identical inputs give identical plans; enabled:false renders literally', () => {

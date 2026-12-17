@@ -65,10 +65,9 @@ next top-level section. The rendered addition is literally:
   inserted, the snapshot carries the original bytes and both digests,
   and the file helper writes `after` exactly once. The planned bytes
   are re-validated against the pinned format before the plan returns.
-- **Duplicate** (`duplicate`): same board key (`provider:slug`), same
-  canonical board URL, or the exact rendered block already present.
-  Adds nothing, `after === before`, no write. Replaying an applied
-  append therefore converges (idempotent).
+- **Duplicate** (`duplicate`): same board key (`provider:slug`) or same
+  canonical board URL. Adds nothing, `after === before`, no write.
+  Replaying an applied append therefore converges (idempotent).
 - **Invalid** (`invalid`): failed validation retains the original bytes
   unchanged and writes nothing. A same-name entry for a different board
   is held as `duplicate-name`, not appended.

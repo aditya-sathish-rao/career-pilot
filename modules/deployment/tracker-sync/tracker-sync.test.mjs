@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -338,6 +338,34 @@ test('malformed persisted journal entries throw tracker-sync-corrupt and write n
     )
     assert.equal(state.reads, 0, name)
     assert.equal(state.writes.length, 0, name)
+  }
+})
+
+test('journal root and file are private (0700/0600), including existing roots', async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('POSIX permission bits are not meaningful on Windows')
+    return
+  }
+  for (const preexisting of [false, true]) {
+    const parent = await mkdtemp(join(tmpdir(), 'tracker-sync-perm-'))
+    const root = preexisting ? parent : join(parent, 'private-root')
+    if (preexisting) await chmod(root, 0o755)
+    let writes = 0
+    const syncer = createTrackerSync({
+      root,
+      readRow: async () => ({ ...ROW }),
+      writeRow: async (update) => {
+        writes += 1
+        return { revision: update['expected-revision'] + 1 }
+      },
+    })
+    const result = await syncer.syncReceipt(INPUT)
+    assert.equal(result.outcome, 'synced', String(preexisting))
+    assert.equal(writes, 1, String(preexisting))
+    const rootMode = (await stat(root)).mode & 0o777
+    const journalMode = (await stat(join(root, 'tracker-sync.json'))).mode & 0o777
+    assert.equal(rootMode, 0o700, `root preexisting=${preexisting}`)
+    assert.equal(journalMode, 0o600, `journal preexisting=${preexisting}`)
   }
 })
 

@@ -18,7 +18,7 @@
 // here decides the held/synced transition.
 
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 
 export type TrackerSyncErrorCode =
@@ -331,10 +331,16 @@ export const createTrackerSync = (deps: TrackerSyncDeps): TrackerSync => {
 
   const saveJournal = async (journal: Journal): Promise<void> => {
     try {
-      await mkdir(root, { recursive: true })
+      await mkdir(root, { recursive: true, mode: 0o700 })
+      await chmod(root, 0o700).catch(() => {})
       const temp = join(root, `.${JOURNAL_NAME}.${process.pid}.${randomUUID()}.tmp`)
-      await writeFile(temp, `${JSON.stringify(journal)}\n`, { encoding: 'utf8', flag: 'wx' })
+      await writeFile(temp, `${JSON.stringify(journal)}\n`, {
+        encoding: 'utf8',
+        flag: 'wx',
+        mode: 0o600,
+      })
       await rename(temp, journalPath)
+      await chmod(journalPath, 0o600).catch(() => {})
     } catch (cause) {
       throw new TrackerSyncError('tracker-sync-io', { cause })
     }

@@ -142,6 +142,11 @@ function firstCanonical(...values: unknown[]): string | undefined {
 }
 function boardOf(parsed: URL): string | undefined {
   const slug = segmentsOf(parsed)[0] ?? ''
+  if (slug.toLowerCase() === 'embed') {
+    const target = parsed.searchParams.get('for')?.trim() ?? ''
+    if (!target || reservedBoardSlugs.has(target.toLowerCase())) return undefined
+    return boardKey(parsed.hostname, target)
+  }
   if (!slug || reservedBoardSlugs.has(slug.toLowerCase())) return undefined
   return boardKey(parsed.hostname, slug)
 }

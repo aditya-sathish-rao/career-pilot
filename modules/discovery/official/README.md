@@ -73,12 +73,13 @@ and `postingIdOf`):
 - known board with a posting ID: `provider:board:posting-id` (for example
   `greenhouse:luna:456`, `lever:luna:abc-123`), using the portal `boardKey`
   rules. Reserved path slugs (`embed`, `jobs`, `boards`, `identify`) are
-  never treated as board names.
+  never treated as board names; Greenhouse embed URLs derive the board from
+  the validated `for` parameter so they collapse with the direct board URL.
 - other hosts with a posting ID in the path (`/jobs/<id>`, numeric or UUID
   last segment) or query (`gh_jid`, `job_id`, `posting_id`, ...):
   `posting:<host>:<posting-id>`. Greenhouse embed URLs
-  (`/embed/job_app?...&token=<id>`) yield the `token` as the posting ID, not
-  `job_app`.
+  (`/embed/job_app?...&for=<board>&token=<id>`) yield the `token` as the
+  posting ID, not `job_app`.
 - otherwise: `url:<sha256(canonical-url)>`, derived from this module's
   canonical URL only.
 

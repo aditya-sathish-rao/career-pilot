@@ -80,12 +80,18 @@ test('C3 reserved board slugs and embed tokens keep distinct posting identities'
   const embed456 = 'https://boards.greenhouse.io/embed/job_app?for=luna&token=456'
   const embed789 = 'https://boards.greenhouse.io/embed/job_app?for=luna&token=789'
   assert.equal(postingIdOf(embed456), '456')
+  assert.equal(stableIdFor(embed456), 'greenhouse:luna:456')
+  assert.equal(stableIdFor(embed456), stableIdFor('https://job-boards.greenhouse.io/luna/jobs/456'))
   assert.notEqual(stableIdFor(embed456), stableIdFor(embed789))
   assert.equal(postingIdOf('https://job-boards.greenhouse.io/luna/jobs'), undefined)
   assert.notEqual(stableIdFor('https://job-boards.greenhouse.io/luna/jobs'), 'greenhouse:luna:jobs')
   const result = await confirmOpening({...lead, 'employer-url': embed456}, transportOf(openListing))
   assert.equal(result.status, 'confirmed')
   assert.equal(result['posting-id'], '456')
+  const embedListing = await confirmOpening({...lead, 'employer-url': embed456}, transportOf({...openListing, url: embed456}))
+  assert.equal(embedListing.status, 'confirmed')
+  assert.equal(embedListing['stable-id'], 'greenhouse:luna:456')
+  assert.equal(embedListing.job.id, 'greenhouse:luna:456')
 })
 
 test('C1 blank fields fall through to alternatives and conflicting employer hints reject', async () => {

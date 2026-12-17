@@ -80,10 +80,12 @@ Errors are `Error` with a `code` property; on any stop, no snapshot exists.
 - `invalid-canonical-posting` - expected posting is malformed (wrong
   provider, bad board/posting slug, missing or malformed content-hash).
 - `foreign-destination` - the page url (or a caller-supplied expected
-  `url`) is not exactly the canonical apply route: different host, board or
-  posting in the path, http, userinfo, port, query, fragment, extra path
-  segments, or the bare posting page instead of `/apply`. One trailing
-  slash after `/apply` is accepted.
+  `url`) is not on the canonical Lever route for this posting: different
+  host, board or posting in the path, http, userinfo, port, query,
+  fragment, extra path segments, or (for the page url) the bare posting
+  page instead of `/apply`. A caller-supplied expected `url` may be the
+  canonical posting page or `/apply`; the page url must be `/apply`. One
+  trailing slash is accepted on either route.
 - `changed-posting` - the page `posting-id` differs, the page content hash
   differs from the expected `content-hash`, or a page-supplied
   `content-hash` disagrees with the page `content`.

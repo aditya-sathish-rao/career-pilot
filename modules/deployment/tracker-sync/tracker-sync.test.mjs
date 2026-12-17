@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -295,6 +295,48 @@ test('malformed inputs throw TrackerSyncError and write nothing (table-driven)',
       (err) => err instanceof TrackerSyncError && err.code === 'invalid-input',
       name,
     )
+    assert.equal(state.writes.length, 0, name)
+  }
+})
+
+test('malformed persisted journal entries throw tracker-sync-corrupt and write nothing', async () => {
+  const validUpdate = {
+    'receipt-id': 'receipt-1',
+    'row-id': 'row-1',
+    'job-id': 'job-1',
+    'expected-revision': 3,
+    status: 'applied',
+    'confirmed-at': '2026-01-01T00:00:00.000Z',
+    'synced-at': '2026-01-02T03:04:05.000Z',
+    rendered: '{}',
+  }
+  const entry = (overrides = {}) => ({
+    outcome: 'synced',
+    'written-revision': 4,
+    update: validUpdate,
+    ...overrides,
+  })
+  const cases = [
+    ['missing update fields', entry({ update: { ...validUpdate, status: undefined, 'confirmed-at': undefined, 'synced-at': undefined, rendered: undefined } })],
+    ['invalid receipt-id key', entry({ update: { ...validUpdate, 'receipt-id': '' } }), ''],
+    ['receipt-id mismatch', entry({ update: { ...validUpdate, 'receipt-id': 'other-receipt' } })],
+    ['non-applied status', entry({ update: { ...validUpdate, status: 'pending' } })],
+    ['invalid confirmed-at', entry({ update: { ...validUpdate, 'confirmed-at': 'not-a-date' } })],
+    ['invalid synced-at', entry({ update: { ...validUpdate, 'synced-at': 42 } })],
+    ['non-string rendered', entry({ update: { ...validUpdate, rendered: null } })],
+    ['prepared with written revision', entry({ outcome: 'prepared', 'written-revision': 4 })],
+    ['synced without written revision', entry({ 'written-revision': null })],
+  ]
+  for (const [name, journalEntry, journalKey = 'receipt-1'] of cases) {
+    const { root, state, syncer } = await harness()
+    const journal = { version: 1, entries: { [journalKey]: journalEntry } }
+    await writeFile(join(root, 'tracker-sync.json'), JSON.stringify(journal), 'utf8')
+    await assert.rejects(
+      () => syncer.syncReceipt(INPUT),
+      (err) => err instanceof TrackerSyncError && err.code === 'tracker-sync-corrupt',
+      name,
+    )
+    assert.equal(state.reads, 0, name)
     assert.equal(state.writes.length, 0, name)
   }
 })

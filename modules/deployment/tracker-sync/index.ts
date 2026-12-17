@@ -234,28 +234,37 @@ const parseJournal = (text: string): Journal => {
   }
   const entries = createEntries()
   for (const [receiptId, entry] of Object.entries(value.entries)) {
-    if (!isRecord(entry) || !isRecord(entry.update)) {
+    if (!isId(receiptId) || !isRecord(entry) || !isRecord(entry.update)) {
       throw new TrackerSyncError('tracker-sync-corrupt')
     }
     if (entry.outcome !== 'synced' && entry.outcome !== 'prepared') {
       throw new TrackerSyncError('tracker-sync-corrupt')
     }
-    if (entry['written-revision'] !== null && !isRevision(entry['written-revision'])) {
+    const writtenRevision = entry['written-revision']
+    if (
+      entry.outcome === 'prepared'
+        ? writtenRevision !== null
+        : !isRevision(writtenRevision)
+    ) {
       throw new TrackerSyncError('tracker-sync-corrupt')
     }
-    const update = entry.update as unknown as TrackerUpdate
+    const update = entry.update
     if (
       update['receipt-id'] !== receiptId ||
       !isId(update['row-id']) ||
       !isId(update['job-id']) ||
-      !isRevision(update['expected-revision'])
+      !isRevision(update['expected-revision']) ||
+      update.status !== 'applied' ||
+      parseTimestamp(update['confirmed-at']) === null ||
+      parseTimestamp(update['synced-at']) === null ||
+      typeof update.rendered !== 'string'
     ) {
       throw new TrackerSyncError('tracker-sync-corrupt')
     }
     entries[receiptId] = {
       outcome: entry.outcome,
-      'written-revision': entry['written-revision'] as number | null,
-      update,
+      'written-revision': writtenRevision as number | null,
+      update: update as unknown as TrackerUpdate,
     }
   }
   return { version: 1, entries }

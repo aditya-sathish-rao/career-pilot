@@ -29,7 +29,7 @@ kit `job-id` must equal the snapshot `job-id`.
   "schema-version": 1,
   "job-id": "job-1",
   "provider": "greenhouse",
-  "snapshot-digest": "64 lowercase hex, W6-C digestForm of the snapshot>",
+  "snapshot-digest": "<64 lowercase hex, W6-C digestForm of the snapshot>",
   "file-sha256": "<64 lowercase hex, the kit pdf-sha256>",
   "expected-fields": [{"field-id": "full-name", "option-ids": []}],
   "operations": [
@@ -90,7 +90,8 @@ parser code:
   hidden by its `visible-when` condition.
 - `duplicate-field-assignment` - two proposed operations for one field.
 - `invalid-proposed-operation` - proposed operation is malformed.
-- `unsupported-operation` - proposed kind is not fill/upload/submit.
+- `unsupported-operation` - proposed kind is not fill or upload;
+  submission kinds are rejected as `submission-action-rejected`.
 - `submission-action-rejected` - a submit operation, a kind containing
   `submit`, or any assignment targeting a submit/button field. Submission
   can never be planned.

@@ -284,6 +284,7 @@ test('unicode line breaks and non-well-formed strings are held', () => {
     ['invalid-original', 'tracked_companies:\n  - name: A\u2029B\n    careers_url: https://example.invalid\n'],
     ['invalid-original', 'tracked_companies:\n  - name: A\ud800B\n    careers_url: https://example.invalid\n'],
     ['unsupported-layout', 'tracked_companies:\n  - name: "A\\ud800B"\n    careers_url: https://example.invalid\n'],
+    ['unsupported-layout', 'tracked_companies:\n  - name: "A\\ud83d\\ude00B"\n    careers_url: https://example.invalid\n'],
   ]
   for (const [code, badOriginal] of originals) {
     const fs = fakeFs({'portals.yml': badOriginal})
@@ -347,6 +348,10 @@ test('review-7 structural boundary and equivalent headers are held', () => {
     ['tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n? tracked_companies\n',
       ['unsupported-layout', 'multiple-tracked-companies']],
     ['\uFEFFtracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n',
+      ['unsupported-layout']],
+    ['this is not yaml\ntracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n',
+      ['unsupported-layout']],
+    ['- item\ntracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n',
       ['unsupported-layout']],
   ]
   for (const [badOriginal, expected] of cases) {

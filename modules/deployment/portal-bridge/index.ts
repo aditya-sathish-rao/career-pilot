@@ -88,6 +88,26 @@ function boardIdentity(url: unknown): {provider: string, slug: string, key: stri
   }
 }
 
+// Psych rejects surrogate \uXXXX escapes in double-quoted scalars even when
+// the pair would decode to a well-formed code point, so hold them with the
+// rest of the unsupported scalar forms instead of planning on them.
+function hasSurrogateEscape(quoted: string): boolean {
+  for (let index = 0; index < quoted.length; index++) {
+    if (quoted[index] !== '\\') continue
+    if (quoted[index + 1] === 'u') {
+      const hex = quoted.slice(index + 2, index + 6)
+      if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+        const code = Number.parseInt(hex, 16)
+        if (code >= 0xd800 && code <= 0xdfff) return true
+      }
+      index += 5
+    } else {
+      index += 1
+    }
+  }
+  return false
+}
+
 // Decode a YAML scalar in the pinned subset: plain (with optional inline
 // comment), single-quoted or JSON double-quoted, or fail so callers can
 // hold the original instead of planning on undecodable content.
@@ -120,8 +140,11 @@ function parseScalar(raw: string): {ok: boolean, value: string} {
       if (trimmed[index] !== '"') continue
       if (!/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) return {ok: false, value: trimmed}
       try {
-        const parsed: unknown = JSON.parse(trimmed.slice(0, index + 1))
-        if (typeof parsed === 'string' && parsed.isWellFormed()) return {ok: true, value: parsed}
+        const quoted = trimmed.slice(0, index + 1)
+        const parsed: unknown = JSON.parse(quoted)
+        if (typeof parsed === 'string' && parsed.isWellFormed() && !hasSurrogateEscape(quoted)) {
+          return {ok: true, value: parsed}
+        }
       } catch {}
       return {ok: false, value: trimmed}
     }
@@ -143,6 +166,23 @@ function parseEntryLine(line: string): {field: string, raw: string} | null {
 function parseFieldLine(line: string): {field: string, raw: string} | null {
   const match = FIELD_LINE.exec(line)
   return match ? {field: match[1], raw: match[2] ?? ''} : null
+}
+
+// Top-level content before the tracked_companies header may contain comments,
+// blank lines and other mapping sections, but arbitrary scalar junk or a
+// top-level sequence would make the file unreadable to the YAML consumer.
+function validPreamble(text: string): boolean {
+  let inSection = false
+  for (const line of text.split('\n')) {
+    if (!line.trim() || /^\s*#/.test(line)) continue
+    if (/^[A-Za-z_][^\s:]*:(?:[ \t].*)?$/.test(line)) {
+      inSection = true
+      continue
+    }
+    if (inSection && /^ +/.test(line)) continue
+    return false
+  }
+  return true
 }
 
 // Validate the original file against the pinned format and locate the
@@ -169,7 +209,7 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
   const body = rest.split(/^(?=[^\s#])/m)[0]
   const offset = start + body.length
   let inEntry = false
-  let unsupported = false
+  let unsupported = !validPreamble(text.slice(0, header.index))
   if (offset < text.length && !/^[A-Za-z_][^\s:]*:(?:[ \t].*)?$/.test(text.slice(offset).split('\n')[0])) {
     unsupported = true
   }

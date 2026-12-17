@@ -29,7 +29,7 @@ Canonical posting (`expected`):
   "provider": "lever",
   "employer-board": "example",
   "posting-id": "11111111-2222-3333-4444-555555555555",
-  "content-hash": "<64 lowercase hex, optional>",
+  "content-hash": "<64 lowercase hex>",
   "url": "<optional canonical posting or apply url>"
 }
 ```
@@ -78,7 +78,7 @@ is a deep-frozen copy; mutating the page afterwards cannot change it.
 Errors are `Error` with a `code` property; on any stop, no snapshot exists.
 
 - `invalid-canonical-posting` - expected posting is malformed (wrong
-  provider, bad board/posting slug, bad content-hash shape).
+  provider, bad board/posting slug, missing or malformed content-hash).
 - `foreign-destination` - the page url (or a caller-supplied expected
   `url`) is not exactly the canonical apply route: different host, board or
   posting in the path, http, userinfo, port, query, fragment, extra path

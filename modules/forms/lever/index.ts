@@ -46,8 +46,7 @@ export type CanonicalPosting = {
   'employer-board': string
   'posting-id': string
   // SHA-256 hex of the canonical posting content (see hashPostingContent).
-  // Optional: without it, binding rests on the board + posting id alone.
-  'content-hash'?: string
+  'content-hash': string
   // Optional caller-supplied posting or apply url. When present it must
   // already be the canonical Lever route for this posting.
   url?: string
@@ -84,12 +83,9 @@ function parseCanonicalPosting(input: unknown): CanonicalPosting {
   const posting = nonEmptyString(input['posting-id'])
   if (!board || !SLUG.test(board)) fail('invalid-canonical-posting', 'bad employer-board')
   if (!posting || !SLUG.test(posting)) fail('invalid-canonical-posting', 'bad posting-id')
-  const result: CanonicalPosting = {provider: 'lever', 'employer-board': board, 'posting-id': posting}
-  if (input['content-hash'] !== undefined) {
-    const hash = nonEmptyString(input['content-hash'])
-    if (!hash || !HEX64.test(hash)) fail('invalid-canonical-posting', 'bad content-hash')
-    result['content-hash'] = hash
-  }
+  const contentHash = nonEmptyString(input['content-hash'])
+  if (!contentHash || !HEX64.test(contentHash)) fail('invalid-canonical-posting', 'bad content-hash')
+  const result: CanonicalPosting = {provider: 'lever', 'employer-board': board, 'posting-id': posting, 'content-hash': contentHash}
   if (input.url !== undefined) {
     const url = nonEmptyString(input.url)
     if (!url) fail('invalid-canonical-posting', 'bad url')
@@ -235,7 +231,7 @@ export async function readLever(expected: CanonicalPosting, reader: LeverReader)
   if (!pagePosting) fail('invalid-page', 'page needs a posting-id')
   if (pagePosting !== posting['posting-id']) fail('changed-posting', 'posting-id differs')
   const contentHash = pageContentHash(raw)
-  if (posting['content-hash'] && posting['content-hash'] !== contentHash) {
+  if (posting['content-hash'] !== contentHash) {
     fail('changed-posting', 'content-hash differs')
   }
   const snapshot: FormSnapshot = {

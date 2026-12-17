@@ -90,12 +90,9 @@ test('canonical apply url and content hash are the documented derivations', () =
   })
 })
 
-test('expected posting without a content hash still binds by identity', async () => {
-  const snapshot = await readLever(
-    {provider: 'lever', 'employer-board': BOARD, 'posting-id': POSTING},
-    readerFor(goodPage()),
-  )
-  assert.equal(snapshot['content-hash'], CONTENT_HASH)
+test('changed page content stops even when posting id matches', async () => {
+  const page = goodPage({content: 'Different posting body'})
+  assert.equal(await codeOf(readLever(expected(), readerFor(page))), 'changed-posting')
 })
 
 // C2 - foreign destination stops, no snapshot
@@ -148,6 +145,10 @@ const invalidCases = [
   ['bad board slug', () => readLever(expected({'employer-board': '../evil'}), readerFor(goodPage())), 'invalid-canonical-posting'],
   ['bad posting id', () => readLever(expected({'posting-id': 'a/b'}), readerFor(goodPage())), 'invalid-canonical-posting'],
   ['bad content hash shape', () => readLever(expected({'content-hash': 'xyz'}), readerFor(goodPage())), 'invalid-canonical-posting'],
+  ['missing content hash', () => readLever(
+    {provider: 'lever', 'employer-board': BOARD, 'posting-id': POSTING},
+    readerFor(goodPage()),
+  ), 'invalid-canonical-posting'],
   ['page missing posting id', () => readLever(expected(), readerFor(goodPage({'posting-id': undefined}))), 'invalid-page'],
   ['page missing url', () => readLever(expected(), readerFor(goodPage({url: undefined}))), 'invalid-page'],
   ['page missing fields', () => readLever(expected(), readerFor(goodPage({fields: undefined}))), 'invalid-page'],

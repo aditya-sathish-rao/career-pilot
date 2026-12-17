@@ -18,7 +18,8 @@ const replay = await readGreenhouse(reader, {expected: snapshot})
   for file fields, optional `visible-when`.
 - `questions[]` - custom questions: `id`, `label`, optional `required`,
   optional `visible-when`/`visibleWhen`, and `fields[]` sub-fields (`name`,
-  `type`, `values`). A sub-field without a name uses the id `question_` followed by the question id.
+  `type`, `values`). A sub-field without a name uses `question_<question-id>` (or
+  `question_<question-id>_<index>` when the question has several sub-fields).
 - `uploads[]` - upload requirements: `id`, `label`, optional `required`, optional `accept`.
 
 Visible-when spellings accepted: snapshot form with `field-id` and `option-id`, or raw form with `questionId` and `value` (normalized against the question's field id). Referenced field and option must exist on the page.

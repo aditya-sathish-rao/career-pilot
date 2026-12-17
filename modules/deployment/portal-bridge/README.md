@@ -7,11 +7,16 @@ touches the network, and writes nothing unless the injected filesystem
 helper is asked to apply a valid, changed plan.
 
 The pinned format mirrors the existing writer in
-`modules/deployment/discovery/portals.ts`: exactly one
+`modules/deployment/discovery/portals.ts`: exactly one bare
 `tracked_companies:` header, LF endings, simple two-space block lists
-(`  - name: ...` entries with `    key: value` continuations), and
+(`  - name: ...` entries with `    key: value` continuations), scalar
+values in plain, single-quoted or JSON double-quoted form, and
 additions rendered as name/provider/careers_url/enabled blocks.
-Anything outside that subset is held for manual review, not rewritten.
+Anything outside that subset is held for manual review, not rewritten:
+that includes quoted, explicit-key or BOM-prefixed header spellings,
+malformed or duplicate headers, non-mapping top-level preamble lines,
+non-plain YAML scalars such as tags, anchors, aliases, block or flow
+collections, and any surrogate escape in a double-quoted scalar.
 
 ## API
 
@@ -65,9 +70,11 @@ next top-level section. The rendered addition is literally:
   inserted, the snapshot carries the original bytes and both digests,
   and the file helper writes `after` exactly once. The planned bytes
   are re-validated against the pinned format before the plan returns.
-- **Duplicate** (`duplicate`): same board key (`provider:slug`) or same
-  canonical board URL. Adds nothing, `after === before`, no write.
-  Replaying an applied append therefore converges (idempotent).
+- **Duplicate** (`duplicate`): same board key (`provider:slug`),
+  resolved from the existing entry's `careers_url` the same way the
+  desktop consumer does, so job and padded URLs collapse onto their
+  board. Adds nothing, `after === before`, no write. Replaying an
+  applied append therefore converges (idempotent).
 - **Invalid** (`invalid`): failed validation retains the original bytes
   unchanged and writes nothing. A same-name entry for a different board
   is held as `duplicate-name`, not appended.
@@ -80,10 +87,11 @@ arguments only), `invalid-original`, `missing-tracked-companies`,
 `provider-url-mismatch`, `duplicate-name`.
 
 Boundary rules: candidate and file text are untrusted data - names and
-URLs with control characters, non-https URLs, URLs with credentials or
-ports, unknown providers, provider/host mismatches and extra candidate
-fields are all held. Output is deterministic for identical inputs; no
-clock, network or live config is consulted.
+URLs with control characters (including C1 and Unicode line separators)
+or unpaired surrogates, non-https URLs, URLs with credentials or ports,
+unknown providers, provider/host mismatches and extra candidate fields
+are all held. Output is deterministic for identical inputs; no clock,
+network or live config is consulted.
 
 ## Tests
 

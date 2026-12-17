@@ -1,0 +1,230 @@
+import assert from 'node:assert/strict'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { createTrackerSync, syncReceipt, TrackerSyncError } from './index.ts'
+
+const ROW = { 'row-id': 'row-1', revision: 3, status: 'pending' }
+const INPUT = {
+  'receipt-id': 'receipt-1',
+  'row-id': 'row-1',
+  'job-id': 'job-1',
+  'expected-revision': 3,
+  'owner-confirmed': true,
+  'confirmed-at': '2026-01-01T00:00:00.000Z',
+}
+
+const harness = async ({ row = ROW, withWriter = true, renderUpdate, clock } = {}) => {
+  const root = await mkdtemp(join(tmpdir(), 'tracker-sync-'))
+  const state = { row, reads: 0, writes: [] }
+  const deps = {
+    root,
+    clock: clock ?? (() => new Date('2026-01-02T03:04:05.000Z')),
+    readRow: async () => {
+      state.reads += 1
+      return state.row === null ? null : { ...state.row }
+    },
+    ...(renderUpdate ? { renderUpdate } : {}),
+    ...(withWriter
+      ? {
+          writeRow: async (update) => {
+            state.writes.push(update)
+            state.row = {
+              ...state.row,
+              revision: update['expected-revision'] + 1,
+              status: update.status,
+              'receipt-id': update['receipt-id'],
+            }
+            return { revision: state.row.revision }
+          },
+        }
+      : {}),
+  }
+  return { root, state, deps, syncer: createTrackerSync(deps) }
+}
+
+test('C1: exact expected-revision match syncs one guarded update keyed by receipt', async () => {
+  const { state, syncer } = await harness()
+  const result = await syncer.syncReceipt(INPUT)
+
+  assert.equal(result.outcome, 'synced')
+  assert.equal(result.replayed, false)
+  assert.equal(result['receipt-id'], 'receipt-1')
+  assert.equal(result['expected-revision'], 3)
+  assert.equal(result['written-revision'], 4)
+  assert.equal(state.writes.length, 1)
+  assert.equal(state.writes[0]['receipt-id'], 'receipt-1')
+  assert.equal(state.writes[0]['row-id'], 'row-1')
+  assert.equal(state.writes[0]['expected-revision'], 3)
+  assert.equal(state.writes[0].status, 'applied')
+  assert.equal(state.writes[0]['synced-at'], '2026-01-02T03:04:05.000Z')
+  assert.equal(typeof state.writes[0].rendered, 'string')
+})
+
+test('C1/C2: held cases make no write (table-driven)', async () => {
+  const cases = [
+    {
+      name: 'without confirmed receipt',
+      input: { ...INPUT, 'owner-confirmed': false },
+      row: ROW,
+      code: 'missing-confirmed-receipt',
+    },
+    {
+      name: 'row-id key mismatch',
+      input: INPUT,
+      row: { ...ROW, 'row-id': 'other-row' },
+      code: 'receipt-row-mismatch',
+    },
+    {
+      name: 'row missing',
+      input: INPUT,
+      row: null,
+      code: 'tracker-row-missing',
+    },
+    {
+      name: 'concurrent row edit (revision moved)',
+      input: INPUT,
+      row: { ...ROW, revision: 4 },
+      code: 'tracker-row-revision-mismatch',
+      actual: 4,
+    },
+  ]
+
+  for (const c of cases) {
+    const { state, syncer } = await harness({ row: c.row })
+    const result = await syncer.syncReceipt(c.input)
+    assert.equal(result.outcome, 'held', c.name)
+    assert.equal(result.code, c.code, c.name)
+    assert.equal(result['receipt-id'], 'receipt-1', c.name)
+    if (c.actual !== undefined) assert.equal(result['actual-revision'], c.actual, c.name)
+    assert.equal(state.writes.length, 0, c.name)
+  }
+})
+
+test('C2: hold is not sticky - retry with fresh expected revision syncs', async () => {
+  const { state, syncer } = await harness({ row: { ...ROW, revision: 4 } })
+  const held = await syncer.syncReceipt(INPUT)
+  assert.equal(held.outcome, 'held')
+
+  // Row is unchanged since the hold; caller re-reads and retries at revision 4.
+  const synced = await syncer.syncReceipt({ ...INPUT, 'expected-revision': 4 })
+  assert.equal(synced.outcome, 'synced')
+  assert.equal(state.writes.length, 1)
+  assert.equal(state.writes[0]['expected-revision'], 4)
+})
+
+test('C3: replay writes once, within one instance and across restart on same root', async () => {
+  const { root, state, deps, syncer } = await harness()
+  const first = await syncer.syncReceipt(INPUT)
+  const second = await syncer.syncReceipt(INPUT)
+  assert.equal(first.replayed, false)
+  assert.equal(second.outcome, 'synced')
+  assert.equal(second.replayed, true)
+  assert.equal(second['written-revision'], first['written-revision'])
+  assert.equal(state.writes.length, 1)
+
+  const restarted = createTrackerSync({ ...deps, root })
+  const afterRestart = await restarted.syncReceipt(INPUT)
+  assert.equal(afterRestart.outcome, 'synced')
+  assert.equal(afterRestart.replayed, true)
+  assert.equal(state.writes.length, 1)
+})
+
+test('C3: concurrent calls for the same receipt write once', async () => {
+  const { state, syncer } = await harness()
+  const [a, b] = await Promise.all([syncer.syncReceipt(INPUT), syncer.syncReceipt(INPUT)])
+  assert.equal(state.writes.length, 1)
+  assert.deepEqual([a.replayed, b.replayed].sort(), [false, true])
+  assert.equal(a['written-revision'], b['written-revision'])
+})
+
+test('C3: same receipt with a different key is held as receipt-conflict, no extra write', async () => {
+  const { state, syncer } = await harness()
+  await syncer.syncReceipt(INPUT)
+  const conflict = await syncer.syncReceipt({ ...INPUT, 'expected-revision': 99 })
+  assert.equal(conflict.outcome, 'held')
+  assert.equal(conflict.code, 'receipt-conflict')
+  assert.equal(state.writes.length, 1)
+})
+
+test('prepared mode: without a writer, sync prepares one update and replay replays it', async () => {
+  const { state, syncer } = await harness({ withWriter: false })
+  const first = await syncer.syncReceipt(INPUT)
+  assert.equal(first.outcome, 'prepared')
+  assert.equal(first.replayed, false)
+  assert.equal(first.update['expected-revision'], 3)
+  const second = await syncer.syncReceipt(INPUT)
+  assert.equal(second.outcome, 'prepared')
+  assert.equal(second.replayed, true)
+  assert.equal(state.reads, 1)
+})
+
+test('row already carrying this receipt replays with no write (crash between write and journal)', async () => {
+  const row = { ...ROW, revision: 4, status: 'applied', 'receipt-id': 'receipt-1' }
+  const { state, syncer } = await harness({ row })
+  const result = await syncer.syncReceipt(INPUT)
+  assert.equal(result.outcome, 'synced')
+  assert.equal(result.replayed, true)
+  assert.equal(result['written-revision'], 4)
+  assert.equal(state.writes.length, 0)
+})
+
+test('injected renderer output is carried into the update; renderer failure writes nothing', async () => {
+  const ok = await harness({ renderUpdate: (draft) => `rendered:${draft['receipt-id']}` })
+  const synced = await ok.syncer.syncReceipt(INPUT)
+  assert.equal(synced.outcome, 'synced')
+  assert.equal(ok.state.writes[0].rendered, 'rendered:receipt-1')
+
+  const failing = await harness({
+    renderUpdate: () => {
+      throw new Error('boom')
+    },
+  })
+  await assert.rejects(
+    () => failing.syncer.syncReceipt(INPUT),
+    (err) => err instanceof TrackerSyncError && err.code === 'tracker-render-failed',
+  )
+  assert.equal(failing.state.writes.length, 0)
+})
+
+test('standalone syncReceipt(deps, input) uses the same guarded path', async () => {
+  const { state, deps } = await harness()
+  const result = await syncReceipt(deps, INPUT)
+  assert.equal(result.outcome, 'synced')
+  assert.equal(state.writes.length, 1)
+})
+
+test('malformed inputs throw TrackerSyncError and write nothing (table-driven)', async () => {
+  const cases = [
+    ['empty receipt-id', { ...INPUT, 'receipt-id': '' }],
+    ['empty row-id', { ...INPUT, 'row-id': '' }],
+    ['control chars in job-id', { ...INPUT, 'job-id': 'job\u0001' }],
+    ['float expected-revision', { ...INPUT, 'expected-revision': 3.5 }],
+    ['negative expected-revision', { ...INPUT, 'expected-revision': -1 }],
+    ['string expected-revision', { ...INPUT, 'expected-revision': '3' }],
+    ['unknown key', { ...INPUT, extra: 1 }],
+    ['not an object', 'receipt-1'],
+    ['bad confirmed-at', { ...INPUT, 'confirmed-at': 'not-a-date' }],
+  ]
+  for (const [name, input] of cases) {
+    const { state, syncer } = await harness()
+    await assert.rejects(
+      () => syncer.syncReceipt(input),
+      (err) => err instanceof TrackerSyncError && err.code === 'invalid-input',
+      name,
+    )
+    assert.equal(state.writes.length, 0, name)
+  }
+})
+
+test('invalid deps are rejected at construction', async () => {
+  assert.throws(
+    () => createTrackerSync({ root: 'relative/path', readRow: async () => null }),
+    (err) => err instanceof TrackerSyncError && err.code === 'invalid-root',
+  )
+  assert.throws(
+    () => createTrackerSync({ root: '/tmp/x' }),
+    (err) => err instanceof TrackerSyncError && err.code === 'invalid-options',
+  )
+})

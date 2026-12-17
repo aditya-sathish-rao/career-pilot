@@ -167,6 +167,29 @@ test('C3 malformed originals are invalid and retained byte-for-byte', () => {
   }
 })
 
+test('R1 original entry and scalar forms the decoder cannot decode are held', () => {
+  const cases = [
+    'tracked_companies:\n - name: Luna Labs\n careers_url: https://jobs.lever.co/other\n',
+    'tracked_companies:\n  - "name": Luna Labs\n    careers_url: https://jobs.lever.co/other\n',
+    'tracked_companies:\n  - {name: Luna Labs, careers_url: https://jobs.lever.co/other}\n',
+    'tracked_companies:\n  - name: Luna Labs\n    careers_url : https://jobs.lever.co/other\n',
+    'tracked_companies:\n  - name: Other\n    "careers_url": https://jobs.lever.co/luna\n',
+    "tracked_companies:\n  - name: Other\n    careers_url: 'https://jobs.lever.co/luna\n",
+    'tracked_companies:\n  - name: Other\n    careers_url: "https://jobs.lever.co/luna\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: "https:\\x2f\\x2fjobs.lever.co\\x2fluna"\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: "https://jobs.lever.co/luna" junk\n',
+  ]
+  for (const badOriginal of cases) {
+    const fs = fakeFs({'portals.yml': badOriginal})
+    const plan = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+    assert.equal(plan.status, 'invalid', badOriginal)
+    assert.equal(plan.changed, false, badOriginal)
+    assert.equal(plan.after, badOriginal, badOriginal)
+    assert.ok(plan.issues.includes('unsupported-layout'), `${badOriginal}: got ${plan.issues}`)
+    assert.deepEqual(fs.writes, [], badOriginal)
+  }
+})
+
 test('C3 a same-name different-board addition is held, not appended', () => {
   const plan = planAppend({original, candidate: {
     name: 'example labs', provider: 'lever', careers_url: 'https://jobs.lever.co/other',

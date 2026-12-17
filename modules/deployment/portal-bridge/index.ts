@@ -55,6 +55,8 @@ const CANONICAL_PROVIDER: Record<string, string> = {
   ashby: 'ashby',
 }
 const CANDIDATE_FIELDS = new Set(['name', 'provider', 'careers_url', 'enabled'])
+const ENTRY_LINE = /^  - ([A-Za-z_][^\s:]*):(.*)$/
+const FIELD_LINE = /^    ([A-Za-z_][^\s:]*):(.*)$/
 
 function isRecord(value: unknown): value is Dict {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -86,6 +88,59 @@ function boardIdentity(url: unknown): {provider: string, slug: string, key: stri
   }
 }
 
+// Decode a YAML scalar in the pinned subset: plain (with optional inline
+// comment), single-quoted or JSON double-quoted, or fail so callers can
+// hold the original instead of planning on undecodable content.
+function parseScalar(raw: string): {ok: boolean, value: string} {
+  const trimmed = raw.trim()
+  if (trimmed === '') return {ok: true, value: ''}
+  if (trimmed.startsWith("'")) {
+    let value = ''
+    for (let index = 1; index < trimmed.length; index++) {
+      const char = trimmed[index]
+      if (char === "'") {
+        if (trimmed[index + 1] === "'") {
+          value += "'"
+          index++
+          continue
+        }
+        if (/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) return {ok: true, value}
+        return {ok: false, value: trimmed}
+      }
+      value += char
+    }
+    return {ok: false, value: trimmed}
+  }
+  if (trimmed.startsWith('"')) {
+    for (let index = 1; index < trimmed.length; index++) {
+      if (trimmed[index] === '\\') {
+        index++
+        continue
+      }
+      if (trimmed[index] !== '"') continue
+      if (!/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) return {ok: false, value: trimmed}
+      try {
+        const parsed: unknown = JSON.parse(trimmed.slice(0, index + 1))
+        if (typeof parsed === 'string') return {ok: true, value: parsed}
+      } catch {}
+      return {ok: false, value: trimmed}
+    }
+    return {ok: false, value: trimmed}
+  }
+  const comment = trimmed.search(/(^|[ \t])#/)
+  return {ok: true, value: (comment === -1 ? trimmed : trimmed.slice(0, comment)).trimEnd()}
+}
+
+function parseEntryLine(line: string): {field: string, raw: string} | null {
+  const match = ENTRY_LINE.exec(line)
+  return match ? {field: match[1], raw: match[2]} : null
+}
+
+function parseFieldLine(line: string): {field: string, raw: string} | null {
+  const match = FIELD_LINE.exec(line)
+  return match ? {field: match[1], raw: match[2]} : null
+}
+
 // Validate the original file against the pinned format and locate the
 // tracked_companies body. Returns insertion offset, or issue codes.
 function inspectOriginal(text: string): {issues: string[], offset: number, bodyStart: number} {
@@ -106,68 +161,44 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
   const rest = text.slice(start)
   const body = rest.split(/^(?=[^\s#])/m)[0]
   const offset = start + body.length
-  if (body.split('\n').some(line => line.trim() && !/^\s*#|^  - |^    [A-Za-z_]/.test(line))) {
-    issues.push('unsupported-layout')
+  let inEntry = false
+  let unsupported = false
+  for (const line of body.split('\n')) {
+    if (!line.trim() || /^\s*#/.test(line)) continue
+    const entry = parseEntryLine(line)
+    if (entry) {
+      inEntry = true
+      if (!parseScalar(entry.raw).ok) unsupported = true
+      continue
+    }
+    const field = parseFieldLine(line)
+    if (field && inEntry) {
+      if (!parseScalar(field.raw).ok) unsupported = true
+      continue
+    }
+    unsupported = true
   }
+  if (unsupported) issues.push('unsupported-layout')
   if (!text.slice(0, offset).endsWith('\n')) issues.push('invalid-original')
   return {issues, offset, bodyStart: start}
 }
 
 // Parse the simple two-space entries already present, for duplicate
-// detection. Values may be plain, single-quoted or double-quoted YAML
-// scalars, optionally followed by an inline comment. Unknown continuation
-// keys are ignored here: structural layout was already validated.
+// detection. The line and scalar forms here are the same ones accepted by
+// inspectOriginal. Unknown continuation keys are ignored.
 function existingEntries(text: string): {name: string, key: string | null, url: string}[] {
   const entries: {name: string, key: string | null, url: string}[] = []
   let current: {name: string, key: string | null, url: string} | null = null
-  const valueOf = (raw: string) => {
-    const trimmed = raw.trim()
-    if (trimmed.startsWith("'")) {
-      let value = ''
-      for (let index = 1; index < trimmed.length; index++) {
-        const char = trimmed[index]
-        if (char === "'") {
-          if (trimmed[index + 1] === "'") {
-            value += "'"
-            index++
-            continue
-          }
-          if (/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) return value
-          break
-        }
-        value += char
-      }
-      return trimmed
-    }
-    if (trimmed.startsWith('"')) {
-      for (let index = 1; index < trimmed.length; index++) {
-        if (trimmed[index] === '\\') {
-          index++
-          continue
-        }
-        if (trimmed[index] !== '"') continue
-        if (!/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) break
-        try {
-          const parsed: unknown = JSON.parse(trimmed.slice(0, index + 1))
-          if (typeof parsed === 'string') return parsed
-        } catch {}
-        break
-      }
-      return trimmed
-    }
-    const comment = trimmed.search(/(^|[ \t])#/)
-    return (comment === -1 ? trimmed : trimmed.slice(0, comment)).trimEnd()
-  }
   for (const line of text.split('\n')) {
-    const entryMatch = /^  - ([^:]+):\s?(.*)$/.exec(line)
-    if (entryMatch) {
+    const entry = parseEntryLine(line)
+    if (entry) {
       current = {name: '', key: null, url: ''}
       entries.push(current)
-      applyField(current, entryMatch[1], valueOf(entryMatch[2]))
+      applyField(current, entry.field, parseScalar(entry.raw).value)
       continue
     }
-    const fieldMatch = /^    ([^:\s]+):\s?(.*)$/.exec(line)
-    if (fieldMatch && current) applyField(current, fieldMatch[1], valueOf(fieldMatch[2]))
+    const field = parseFieldLine(line)
+    if (field && current) applyField(current, field.field, parseScalar(field.raw).value)
     if (/^[^\s#]/.test(line)) current = null
   }
   return entries

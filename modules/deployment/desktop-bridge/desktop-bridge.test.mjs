@@ -400,3 +400,39 @@ test('boundary: undocumented opening-key and job-id aliases are rejected', () =>
   assert.deepEqual(session['successful-results'].map(j => j.id), ['fresh:1'])
   assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
 })
+
+test('reconcileReadOnly keeps legacy decisions without manifest and explicit resolved attempts', () => {
+  const opening = id => ({provider: 'greenhouse', 'employer-board': 'gh-example', 'posting-id': id})
+  const row = (id, to, over = {}) => ({
+    'event-id': `evt-${id}`, 'opening-key': opening(id), digest,
+    from: 'found', to, actor: 'owner', at: '2026-01-01T00:00:00.000Z', reason: 'done', ...over,
+  })
+  const noManifest = row('confirmed:1', 'confirmed')
+  const unresolvedNoManifest = row('stuck:1', 'pending-owner', {
+    'attempt-status': 'unresolved', manifest: {digest: 'not-hex'},
+  })
+  const explicitResolved = reconcileReadOnly([
+    row('kept:1', 'pending-owner', {'attempt-status': 'unresolved', 'event-id': 'evt-kept-u'}),
+    row('kept:1', 'confirmed', {'attempt-status': 'resolved', 'event-id': 'evt-kept-r'}),
+  ], [])
+  assert.deepEqual(explicitResolved.unresolved, [])
+  const reconciled = reconcileReadOnly([noManifest, unresolvedNoManifest], [])
+  assert.deepEqual(reconciled.unresolved.map(u => u['posting-id']), ['stuck:1'])
+
+  const session = buildSession({
+    mappings: readyMappings(), reconciled,
+    boards: boardsResult([job('confirmed:1'), job('stuck:1'), job('fresh:1')]),
+  }, {clock})
+  assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
+  assert.deepEqual(session.skipped.map(s => [s.job.id, s.code]), [
+    ['confirmed:1', 'confirmed'],
+    ['stuck:1', 'unresolved'],
+  ])
+
+  const resolvedSession = buildSession({
+    mappings: readyMappings(), reconciled: explicitResolved,
+    boards: boardsResult([job('kept:1'), job('fresh:1')]),
+  }, {clock})
+  assert.deepEqual(resolvedSession.routed.map(r => r.job.id), ['fresh:1'])
+  assert.deepEqual(resolvedSession.skipped.map(s => [s.job.id, s.code]), [['kept:1', 'confirmed']])
+})

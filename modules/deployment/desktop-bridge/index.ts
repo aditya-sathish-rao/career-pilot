@@ -279,8 +279,10 @@ export function reconcileReadOnly(desktopLedger: unknown, runnerEvents: unknown)
   const plan = planMigration(ledger, runnerEvents)
   const runner = Array.isArray(runnerEvents) ? runnerEvents : []
   const planned: unknown[] = [...runner]
-  for (const action of plan.actions) {
-    if (action.type === 'append') planned.push(action.event)
+  if (Array.isArray(desktopLedger)) {
+    for (const row of desktopLedger) {
+      if (parseDecision(row)) planned.push(row)
+    }
   }
   const {decisions, holds: decisionHolds} = normalizeDecisions(planned)
   const holds: ReconciledState['holds'] = plan.actions

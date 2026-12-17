@@ -19,7 +19,7 @@ Either argument may be a raw page or a snapshot previously returned by
 
 ## Input page
 
-Kebab-case keys are canonical.
+Only kebab-case keys are accepted.
 
 - `provider` - optional; must be `ashby` when present.
 - `posting-id` - non-empty string, required.
@@ -70,7 +70,9 @@ replay of the same page reuses the prior approval.
 
 Thrown as `Error` with a `code` property:
 
-- `invalid-ashby-snapshot` - malformed page, field, option or answers.
+- `invalid-ashby-snapshot` - malformed page, field, option, answers or
+  snapshot, including an inactive unconditional field or an active field
+  whose parent is inactive.
 - `duplicate-field-id`
 - `duplicate-option-id`
 - `unknown-condition-field` - condition names a nonexistent field.

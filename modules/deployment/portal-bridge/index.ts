@@ -48,12 +48,12 @@ export type FileSystem = {
 
 type Dict = Record<string, unknown>
 
-const CANONICAL_PROVIDER: Record<string, string> = {
-  gh: 'greenhouse',
-  greenhouse: 'greenhouse',
-  lever: 'lever',
-  ashby: 'ashby',
-}
+const CANONICAL_PROVIDER = new Map([
+  ['gh', 'greenhouse'],
+  ['greenhouse', 'greenhouse'],
+  ['lever', 'lever'],
+  ['ashby', 'ashby'],
+])
 const CANDIDATE_FIELDS = new Set(['name', 'provider', 'careers_url', 'enabled'])
 const ENTRY_LINE = /^  - ([A-Za-z_][^\s:]*):(?:[ \t](.*))?$/
 const FIELD_LINE = /^    ([A-Za-z_][^\s:]*):(?:[ \t](.*))?$/
@@ -152,7 +152,7 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
   if (!text.isWellFormed() || text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
     issues.push('invalid-original')
   }
-  const headerLines = [...text.matchAll(/^tracked_companies:.*$/gm)]
+  const headerLines = [...text.matchAll(/^tracked_companies[ \t]*:.*$/gm)]
   const headers = headerLines.filter(match => /^tracked_companies:(?:[ \t]+(?:#.*)?)?$/.test(match[0]))
   const malformedHeader = headerLines.length > headers.length
   if (headers.length === 0) issues.push(malformedHeader ? 'unsupported-layout' : 'missing-tracked-companies')
@@ -239,7 +239,7 @@ function validateCandidate(candidate: unknown): {issues: string[], addition: str
   const providerAlias = typeof candidate.provider === 'string'
     ? candidate.provider.trim().toLowerCase()
     : ''
-  const provider = CANONICAL_PROVIDER[providerAlias]
+  const provider = CANONICAL_PROVIDER.get(providerAlias)
   if (!provider) issues.push('unsupported-provider')
 
   const identity = boardIdentity(candidate.careers_url)

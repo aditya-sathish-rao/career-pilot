@@ -296,6 +296,42 @@ test('unicode line breaks and non-well-formed strings are held', () => {
   }
 })
 
+test('review-5 tracked_companies header whitespace variants are held', () => {
+  const cases = [
+    ['tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\ntracked_companies : []\n',
+      ['unsupported-layout', 'multiple-tracked-companies']],
+    ['tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\ntracked_companies\t: []\n',
+      ['unsupported-layout', 'multiple-tracked-companies']],
+    ['tracked_companies : []\n', ['unsupported-layout']],
+    ['tracked_companies : []\ntracked_companies:\n  - name: Example\n    careers_url: https://example.invalid\n',
+      ['unsupported-layout', 'multiple-tracked-companies']],
+  ]
+  for (const [badOriginal, expected] of cases) {
+    const fs = fakeFs({'portals.yml': badOriginal})
+    const plan = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+    assert.equal(plan.status, 'invalid', badOriginal)
+    assert.equal(plan.changed, false, badOriginal)
+    assert.equal(plan.after, badOriginal, badOriginal)
+    for (const code of expected) {
+      assert.ok(plan.issues.includes(code), `${badOriginal}: ${code}: got ${plan.issues}`)
+    }
+    assert.deepEqual(fs.writes, [], badOriginal)
+  }
+})
+
+test('review-6 prototype-named providers report unsupported-provider', () => {
+  for (const provider of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const fs = fakeFs({'portals.yml': original})
+    const plan = appendPortalFile({path: 'portals.yml', candidate: {...candidate, provider}, ...fs})
+    assert.equal(plan.status, 'invalid', provider)
+    assert.equal(plan.changed, false, provider)
+    assert.ok(plan.issues.includes('unsupported-provider'), `${provider}: got ${plan.issues}`)
+    assert.ok(!plan.issues.includes('provider-url-mismatch'), `${provider}: got ${plan.issues}`)
+    assert.equal(plan.after, original, provider)
+    assert.deepEqual(fs.writes, [], provider)
+  }
+})
+
 test('C3 a same-name different-board addition is held, not appended', () => {
   const plan = planAppend({original, candidate: {
     name: 'example labs', provider: 'lever', careers_url: 'https://jobs.lever.co/other',

@@ -97,6 +97,63 @@ test('stale lock from a dead owner is reclaimed without exceeding the allowance'
   assert.ok(!files.includes('.source-access.lock'))
 })
 
+test('concurrent processes racing a stale lock dispatch exactly once', async () => {
+  const dir = await root()
+  const lockPath = join(dir, '.source-access.lock')
+  await writeFile(lockPath, JSON.stringify({token: 'dead-owner', pid: 2147483646}), {mode: 0o600})
+  const old = new Date(Date.now() - 60000)
+  await utimes(lockPath, old, old)
+  const indexUrl = new URL('./index.ts', import.meta.url).pathname
+  const script = join(dir, 'stale-worker.mjs')
+  const go = join(dir, 'go')
+  await writeFile(script, `
+import {existsSync} from 'node:fs'
+import {querySource} from ${JSON.stringify(indexUrl)}
+const [,, root, query, go] = process.argv
+const transport = async () => {
+  await new Promise(r => setTimeout(r, 80))
+  return [{url: 'https://example.com/jobs/1', title: 'Rust Developer', verified: true}]
+}
+process.stdout.write('ready\\n')
+while (!existsSync(go)) await new Promise(r => setTimeout(r, 1))
+const result = await querySource({query}, {
+  root, transport, clock: () => new Date('2026-01-01T00:00:00Z'),
+  limit: 1, approvedQueries: [query],
+})
+process.stdout.write(JSON.stringify(result) + '\\n')
+`)
+  const roles = ['alpha role', 'bravo role', 'charlie role', 'delta role']
+  const ready = []
+  const children = roles.map(query => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script, dir, query, go], {stdio: ['ignore', 'pipe', 'pipe']})
+    let out = ''
+    let started = false
+    let markReady
+    const readyPromise = new Promise(r => { markReady = r })
+    child.stdout.on('data', chunk => {
+      out += chunk
+      if (!started && out.includes('ready')) {
+        started = true
+        markReady()
+      }
+    })
+    child.on('error', reject)
+    child.on('close', code => {
+      if (code !== 0) return reject(new Error(out))
+      const lines = out.trim().split('\n')
+      resolve(JSON.parse(lines[lines.length - 1]))
+    })
+    ready.push(readyPromise)
+  }))
+  await Promise.all(ready)
+  await writeFile(go, 'go')
+  const results = await Promise.all(children)
+  assert.equal(results.filter(r => r.status === 'ok').length, 1)
+  assert.equal(results.filter(r => r.code === 'quota-exhausted').length, roles.length - 1)
+  const ledger = JSON.parse(await readFile(join(dir, 'source-access.json'), 'utf8'))
+  assert.equal(ledger.calls, 1)
+})
+
 test('parallel identical queries share one paid dispatch', async () => {
   const transport = countingTransport([hit], 40)
   const dir = await root()

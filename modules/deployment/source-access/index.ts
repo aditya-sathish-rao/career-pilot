@@ -1,4 +1,4 @@
-import {mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, openSync, closeSync, writeSync} from 'node:fs'
+import {mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync, openSync, closeSync, writeSync} from 'node:fs'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 
@@ -50,6 +50,7 @@ const DEFAULT_CACHE_TTL_MS = 12 * 3600000
 const DEFAULT_TIMEOUT_MS = 5000
 const STORE = 'source-access.json'
 const LOCK = '.source-access.lock'
+const RECLAIM = LOCK + '.reclaim'
 const LOCK_STALE_MS = 5000
 const LOCK_WAIT_MS = 10000
 const QUERY_RE = /^[a-z0-9][a-z0-9 _.+#-]{0,95}$/
@@ -153,14 +154,82 @@ function processAlive(pid: number): boolean {
   }
 }
 
-function removeStaleLock(lockPath: string): void {
+function mainLockIsStale(lockPath: string): boolean {
   const info = readLockInfo(lockPath)
-  if (info && processAlive(info.pid)) return
-  const stat = statSync(lockPath)
-  if (Date.now() - stat.mtimeMs <= LOCK_STALE_MS) return
-  const again = readLockInfo(lockPath)
-  if (info === null ? again !== null : again === null || again.token !== info.token) return
-  unlinkSync(lockPath)
+  if (info && processAlive(info.pid)) return false
+  try {
+    return Date.now() - statSync(lockPath).mtimeMs > LOCK_STALE_MS
+  } catch {
+    return false
+  }
+}
+
+function gateEntryIsStale(gatePath: string, entry: string): boolean {
+  const entryPath = join(gatePath, entry)
+  let alive = false
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(entryPath, 'utf8'))
+    if (isRecord(parsed) && typeof parsed.pid === 'number' && processAlive(parsed.pid)) alive = true
+  } catch { /* unreadable entry is judged by age */ }
+  if (alive) return false
+  try {
+    return Date.now() - statSync(entryPath).mtimeMs > LOCK_STALE_MS
+  } catch {
+    return false
+  }
+}
+
+function clearStaleGate(gatePath: string): void {
+  let entries: string[]
+  try {
+    entries = readdirSync(gatePath)
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (!gateEntryIsStale(gatePath, entry)) continue
+    try { unlinkSync(join(gatePath, entry)) } catch { /* replaced concurrently */ }
+  }
+}
+
+function acquireReclaimGate(root: string, gatePath: string): string | null {
+  const token = randomUUID()
+  const staging = join(root, RECLAIM + '.' + token + '.new')
+  try {
+    mkdirSync(staging, {mode: 0o700})
+    writeFileSync(join(staging, token), JSON.stringify({token, pid: process.pid} satisfies LockInfo),
+      {mode: 0o600, flag: 'wx'})
+    renameSync(staging, gatePath)
+    return token
+  } catch {
+    try { unlinkSync(join(staging, token)) } catch { /* ignore */ }
+    try { rmdirSync(staging) } catch { /* ignore */ }
+    return null
+  }
+}
+
+function releaseReclaimGate(gatePath: string, token: string): void {
+  try { unlinkSync(join(gatePath, token)) } catch { /* ignore */ }
+  try { rmdirSync(gatePath) } catch { /* ignore */ }
+}
+
+function reclaimStaleLock(root: string, lockPath: string): void {
+  const gatePath = join(root, RECLAIM)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = acquireReclaimGate(root, gatePath)
+    if (token === null) {
+      clearStaleGate(gatePath)
+      continue
+    }
+    try {
+      if (mainLockIsStale(lockPath)) {
+        try { unlinkSync(lockPath) } catch { /* ignore */ }
+      }
+    } finally {
+      releaseReclaimGate(gatePath, token)
+    }
+    return
+  }
 }
 
 async function withLock<T>(root: string, fn: () => T): Promise<T> {
@@ -177,7 +246,9 @@ async function withLock<T>(root: string, fn: () => T): Promise<T> {
       break
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw codedError('store-unavailable')
-      try { removeStaleLock(lockPath) } catch { /* lock released concurrently */ }
+      try {
+        if (mainLockIsStale(lockPath)) reclaimStaleLock(root, lockPath)
+      } catch { /* lock released concurrently */ }
       if (Date.now() > deadline) throw codedError('store-unavailable')
       await sleep(10)
     }

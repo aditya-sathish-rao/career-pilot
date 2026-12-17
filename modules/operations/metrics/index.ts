@@ -51,6 +51,7 @@ const HOLD_STAGES = new Set(['held', 'needs-intervention'])
 const REASON_TOKEN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 const MAX_REASON_LENGTH = 64
 const DAY_FORMAT = /^\d{4}-\d{2}-\d{2}$/
+const TIMESTAMP_FORMAT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/
 
 type Parsed = {
   id: string
@@ -80,14 +81,38 @@ function holdReasonKey(raw: unknown): string {
   return REASON_TOKEN.test(lowered) ? lowered : 'unknown'
 }
 
+function parseTimestamp(raw: string): number | null {
+  const match = TIMESTAMP_FORMAT.exec(raw)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = match[6] === undefined ? 0 : Number(match[6])
+  const offset = match[7]
+  if (hour > 23 || minute > 59 || second > 59) return null
+  if (offset !== 'Z') {
+    const offsetHour = Number(offset.slice(1, 3))
+    const offsetMinute = Number(offset.slice(4, 6))
+    if (offsetHour > 23 || offsetMinute > 59) return null
+  }
+  const calendar = new Date(0)
+  calendar.setUTCHours(0, 0, 0, 0)
+  calendar.setUTCFullYear(year, month - 1, day)
+  if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null
+  const ms = Date.parse(raw)
+  return Number.isFinite(ms) ? ms : null
+}
+
 function parseEvent(raw: unknown): Parsed | null {
   if (!isRecord(raw)) return null
   const id = stringField(raw, 'id', 'event-id')
   const stage = stringField(raw, 'stage', 'to')
   const at = stringField(raw, 'at')
   if (!id || !stage || !STAGE_SET.has(stage) || !at) return null
-  const atMs = Date.parse(at)
-  if (!Number.isFinite(atMs)) return null
+  const atMs = parseTimestamp(at)
+  if (atMs === null) return null
   const subject = stringField(raw, 'opening-id', 'openingId', 'job-id', 'jobId') ?? `event:${id}`
   const reasonRaw = raw['hold-reason'] ?? raw.holdReason ?? raw.reason
   const reason = HOLD_STAGES.has(stage) ? holdReasonKey(reasonRaw) : ''
@@ -117,8 +142,14 @@ function validateDay(day: string): void {
 
 function clockMs(opts: SummarizeDayOptions): number {
   const raw = opts.now ?? (opts.clock ? opts.clock() : Date.now())
-  const ms = raw instanceof Date ? raw.getTime() : String(raw).trim() === '' ? NaN : typeof raw === 'number' ? raw : Date.parse(raw)
-  if (!Number.isFinite(ms)) throw new TypeError('clock/now must be a valid Date, epoch ms or ISO string')
+  let ms: number
+  if (raw instanceof Date) ms = raw.getTime()
+  else if (typeof raw === 'number') ms = raw
+  else if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    ms = trimmed === '' ? NaN : (parseTimestamp(trimmed) ?? NaN)
+  } else ms = NaN
+  if (!Number.isFinite(ms)) throw new TypeError('clock/now must be a valid Date, epoch ms or ISO timestamp with offset')
   return ms
 }
 

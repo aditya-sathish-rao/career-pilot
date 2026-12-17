@@ -22,8 +22,10 @@ and anything malformed is skipped and tallied, never copied to the output.
 - `id` (alias `event-id`): stable event id, required. Deduplication key.
 - `stage` (alias `to`): one of `discovered`, `eligible`, `rejected`, `held`,
   `prepared`, `approved`, `awaiting-owner`, `confirmed`, `needs-intervention`.
-- `at`: ISO timestamp; its calendar day in the configured timezone decides
-  inclusion.
+- `at`: ISO timestamp with an explicit timezone offset (`Z` or `+/-HH:MM`);
+  its calendar day in the configured timezone decides inclusion. Offset-less
+  timestamps and nonexistent calendar dates such as `2026-02-30` are invalid
+  and tallied in `invalid-events`.
 - `opening-id` (aliases `openingId`, `job-id`, `jobId`): opaque subject used
   only to count distinct openings per stage. Never emitted. When absent, the
   event id itself is the subject, so the event counts once per stage.
@@ -36,6 +38,47 @@ and anything malformed is skipped and tallied, never copied to the output.
 All other fields (`url`, `company`, `note`, digests, actor, ...) are ignored
 and can never appear in the summary.
 
+The field aliases are conveniences for normalized-style records only. They do
+not make raw stored records parseable: see the W7-I mapping below.
+
+## Integration with stored records (W7-I)
+
+`summarizeDay` consumes only the normalized event shape above. Stored records
+must be adapted by W7-I before calling it:
+
+- A v1 `Event` (`contracts/v1.ts`) has no `id` or `stage`; it must gain a
+  derived stable event id per stored event, and its `job-id` becomes
+  `opening-id`.
+- A reconcile `RunnerEvent` (`modules/history/reconcile`) has `event-id` and
+  an `opening-key` object; `event-id` becomes `id`, and `opening-key` becomes
+  a stable string `opening-id` for that opening (never emitted).
+- Both stored event shapes use `State` values for their target state; map
+  them to normalized stages as below.
+- W5-C hold reasons (`modules/application/contracts/index.ts`) are
+  `{code, message}` objects; map `code` to `hold-reason` and never copy
+  `message`.
+
+| Stored field/value | Normalized field/value |
+| --- | --- |
+| v1 `Event`: derived stable event id | `id` |
+| v1 `Event`: `job-id` | `opening-id` |
+| reconcile `RunnerEvent`: `event-id` | `id` |
+| reconcile `RunnerEvent`: `opening-key` object | `opening-id` stable string |
+| v1 `Event` / reconcile `RunnerEvent`: `reason` | `hold-reason` (for `held` / `needs-intervention`) |
+| `to: 'found'` | `stage: 'discovered'` |
+| `to: 'selected'` | `stage: 'eligible'` |
+| `to: 'skipped'` | `stage: 'rejected'` |
+| `to: 'drafted'` | `stage: 'prepared'` |
+| `to: 'reviewed'` | `stage: 'approved'` |
+| `to: 'pending-owner'` | `stage: 'awaiting-owner'` |
+| `to: 'applied'` | `stage: 'confirmed'` |
+| hold/error record with no state transition | `stage: 'needs-intervention'` |
+| W5-C `HoldReason` `{code, message}` | `hold-reason: code` (never `message`) |
+
+Target states already matching a normalized stage (`held`, `rejected`,
+`approved`, ...) pass through unchanged. The stored `at` timestamp is copied
+unchanged and must already carry an explicit timezone offset.
+
 ## Options
 
 ```ts
@@ -47,8 +90,11 @@ and can never appear in the summary.
 }
 ```
 
-An unknown timezone throws `RangeError`; a malformed or non-existent `day`,
-an invalid clock value, or a non-array `events` throws `TypeError`.
+A string `now`/`clock` value must be an ISO timestamp with an explicit
+timezone offset and a real calendar date; offset-less or rolled-over dates are
+rejected. An unknown timezone throws `RangeError`; a malformed or
+non-existent `day`, an invalid clock value, or a non-array `events` throws
+`TypeError`.
 
 ## Output
 

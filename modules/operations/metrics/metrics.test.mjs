@@ -175,11 +175,67 @@ test('C3: prototype-adjacent hold-reason tokens stay plain counters (table-drive
   assert.equal({}.polluted, undefined)
 })
 
-test('accepts event-id / job-id aliases and v1-style to/reason fields without leaking them', () => {
+test('accepts field aliases on normalized-style records without leaking them', () => {
   const out = summarizeDay([
     {'event-id': 'v1', stage: 'held', at: '2026-03-02T15:00:00.000Z', 'job-id': 'job-9', reason: 'form-drift'},
   ], {day: DAY, timezone: TZ})
   assert.equal(out.counts.held, 1)
   assert.deepEqual(out['hold-reasons'], {'form-drift': 1})
   assert.equal(JSON.stringify(out).includes('job-9'), false)
+})
+
+test('deterministic: offset-less timestamps and nonexistent calendar dates are invalid', () => {
+  const out = summarizeDay([
+    ev({id: 'no-offset', stage: 'discovered', 'opening-id': 'op-a', at: '2026-03-02T23:30:00'}),
+    ev({id: 'bad-date', stage: 'discovered', 'opening-id': 'op-b', at: '2026-02-30T15:00:00.000Z'}),
+    ev({id: 'bad-offset-day', stage: 'discovered', 'opening-id': 'op-e', at: '2026-02-30T15:00:00-05:00'}),
+    ev({id: 'explicit-offset', stage: 'discovered', 'opening-id': 'op-c', at: '2026-03-02T10:00:00-05:00'}),
+  ], {day: DAY, timezone: TZ})
+  assert.equal(out.counts.discovered, 1)
+  assert.equal(out['unique-events'], 1)
+  assert.equal(out['invalid-events'], 3)
+
+  assert.equal(summarizeDay([], {timezone: TZ, now: '2026-03-02T15:00:00.000Z'}).day, DAY)
+  assert.throws(() => summarizeDay([], {timezone: TZ, now: '2026-03-02T15:00:00'}), TypeError)
+  assert.throws(() => summarizeDay([], {timezone: TZ, now: '2026-02-30T15:00:00.000Z'}), TypeError)
+  assert.throws(() => summarizeDay([], {timezone: TZ, clock: () => '2026-02-30T15:00:00.000Z'}), TypeError)
+  assert.throws(() => summarizeDay([], {timezone: TZ, clock: () => '2026-03-02T15:00:00'}), TypeError)
+})
+
+test('contract: normalized records produced by the documented W7-I mapping aggregate correctly', () => {
+  const mapped = [
+    // v1 Event: {job-id, digest, from, to, actor, at, reason}
+    {id: 'v1:job-9:2026-03-02T15:00:00.000Z:found', stage: 'discovered', at: '2026-03-02T15:00:00.000Z', 'opening-id': 'job-9'},
+    // reconcile RunnerEvent: {event-id, opening-key, to, at, ...}
+    {id: 'evt-selected', stage: 'eligible', at: '2026-03-02T15:01:00.000Z', 'opening-id': 'provider:board:posting-1'},
+    {id: 'evt-skipped', stage: 'rejected', at: '2026-03-02T15:02:00.000Z', 'opening-id': 'provider:board:posting-2'},
+    {id: 'evt-drafted', stage: 'prepared', at: '2026-03-02T15:03:00.000Z', 'opening-id': 'provider:board:posting-1'},
+    {id: 'evt-reviewed', stage: 'approved', at: '2026-03-02T15:04:00.000Z', 'opening-id': 'provider:board:posting-1'},
+    {id: 'evt-pending', stage: 'awaiting-owner', at: '2026-03-02T15:05:00.000Z', 'opening-id': 'provider:board:posting-1'},
+    {id: 'evt-applied', stage: 'confirmed', at: '2026-03-02T15:06:00.000Z', 'opening-id': 'provider:board:posting-1'},
+    // W5-C HoldReason {code, message} -> hold-reason code, never message
+    {id: 'evt-hold', stage: 'needs-intervention', at: '2026-03-02T15:07:00.000Z', 'opening-id': 'provider:board:posting-3', 'hold-reason': 'missing-evidence'},
+  ]
+  const out = summarizeDay(mapped, {day: DAY, timezone: TZ})
+  assert.deepEqual(out.counts, {
+    discovered: 1, eligible: 1, rejected: 1, held: 0, prepared: 1,
+    approved: 1, 'awaiting-owner': 1, confirmed: 1, 'needs-intervention': 1,
+  })
+  assert.deepEqual(out['hold-reasons'], {'missing-evidence': 1})
+  assert.equal(JSON.stringify(out).includes('message'), false)
+})
+
+test('contract: raw stored records are not normalized input and must be adapted by W7-I', () => {
+  const out = summarizeDay([
+    // raw v1 Event: no id or stage
+    {'job-id': 'job-9', digest: null, from: null, to: 'found', actor: 'runner', at: '2026-03-02T15:00:00.000Z', reason: 'found'},
+    // raw reconcile RunnerEvent: opening-key object and stored state name
+    {'event-id': 'evt-1', 'opening-key': {provider: 'p', 'employer-board': 'b', 'posting-id': 'x'}, to: 'found', at: '2026-03-02T15:01:00.000Z'},
+    // raw W5-C HoldReason object collapses to unknown, never leaks message
+    {id: 'h1', stage: 'held', at: '2026-03-02T15:02:00.000Z', 'hold-reason': {code: 'form-drift', message: 'secret reason text'}},
+  ], {day: DAY, timezone: TZ})
+  assert.equal(out['unique-events'], 1)
+  assert.equal(out['invalid-events'], 2)
+  assert.deepEqual(out['hold-reasons'], {unknown: 1})
+  assert.equal(JSON.stringify(out).includes('secret reason text'), false)
 })

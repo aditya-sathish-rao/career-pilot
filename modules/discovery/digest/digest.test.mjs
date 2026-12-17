@@ -133,12 +133,13 @@ test('pure buildDigest honours a dismissed set and reports separate counters', (
   assert.deepEqual(digest.counts['by-source'], {exa: 1})
   assert.throws(() => buildDigest([], {dismissed: [42]}), /invalid-dismissed/)
   assert.throws(() => buildDigest([], {dismissed: 'key'}), /invalid-dismissed/)
+  assert.throws(() => buildDigest([], {dismissed: null}), error => error.code === 'invalid-dismissed')
 })
 
 test('C2+C3: dismissals survive restart via injected store and hide only the dismissed opening', async () => {
   const store = memoryStore()
   const port1 = create({store})
-  const before = await port1.digest([leadA1, leadA2, leadB])
+  const before = await port1.buildDigest([leadA1, leadA2, leadB])
   assert.equal(before.entries.length, 2)
 
   await port1.dismiss(openingKey(leadA1))
@@ -148,7 +149,7 @@ test('C2+C3: dismissals survive restart via injected store and hide only the dis
 
   // "Restart": a brand new port over the same backing store.
   const port2 = create({store})
-  const after = await port2.digest([leadA1, leadA2, leadB])
+  const after = await port2.buildDigest([leadA1, leadA2, leadB])
   assert.equal(after.entries.length, 1)
   // C3: the new requisition at the same employer (luna/2) is NOT hidden.
   assert.match(after.entries[0].key, /luna\/2/)
@@ -161,7 +162,7 @@ test('C3 opposite: dismissing by lead hides its whole group, not a new requisiti
   const port = create({store})
   await port.dismiss({...leadA1, 'opening-id': 'req-100', 'employer-url': undefined})
   const fresh = create({store})
-  const digest = await fresh.digest([
+  const digest = await fresh.buildDigest([
     {...leadA1, 'opening-id': 'req-100', 'employer-url': undefined},
     {...leadA1, 'opening-id': 'req-101', 'employer-url': undefined, 'source-url': 'https://mirror.example/new'}
   ])
@@ -184,7 +185,7 @@ test('C2 file store: dismissals persist under root with private modes, restart h
 test('corrupt injected store fails closed instead of showing dismissed leads', async () => {
   const bad = {read: () => ({version: 99, dismissed: 'nope'}), write: () => {}}
   const port = create({store: bad})
-  await assert.rejects(() => port.digest([leadA1]), /invalid-digest-state/)
+  await assert.rejects(() => port.buildDigest([leadA1]), /invalid-digest-state/)
   await assert.rejects(() => port.dismiss(openingKey(leadA1)), /invalid-digest-state/)
   await assert.rejects(() => port.dismissed(), /invalid-digest-state/)
   const badLead = create({store: memoryStore()})
@@ -205,12 +206,88 @@ test('duplicate leads with different observed times merge deterministically', ()
   assert.equal(a.counts['duplicate-leads'], 1)
 })
 
+test('long canonical URLs still dismiss, persist and hide across all dismissal paths', async () => {
+  const longLead = {
+    source: 'exa',
+    'source-url': 'https://mirror.example/x',
+    'employer-url': 'https://jobs.example/' + 'a'.repeat(2020),
+    role: 'Dev'
+  }
+  const key = openingKey(longLead)
+  assert.ok(key.length > 2048)
+  const root = freshRoot()
+  const port = create({root})
+  assert.deepEqual(await port.dismiss(longLead), [key])
+  assert.deepEqual(await port.dismissed(), [key])
+  const restarted = create({root})
+  const digest = await restarted.buildDigest([longLead])
+  assert.equal(digest.entries.length, 0)
+  assert.equal(digest.counts['dismissed-groups'], 1)
+  const pure = buildDigest([longLead], {dismissed: [key]})
+  assert.equal(pure.entries.length, 0)
+  assert.equal(pure.counts['dismissed-leads'], 1)
+  const otherRoot = freshRoot()
+  const other = create({root: otherRoot})
+  assert.deepEqual(await other.dismiss(key), [key])
+  assert.deepEqual(await create({root: otherRoot}).dismissed(), [key])
+  await assert.rejects(() => other.dismiss('k'.repeat(2075)), /invalid-dismissal-key/)
+})
+
+test('concurrent dismissals serialize without losing updates across ports', async () => {
+  const store = memoryStore()
+  const port = create({store})
+  await Promise.all([
+    port.dismiss('opening:c'),
+    port.dismiss('opening:a'),
+    port.dismiss('opening:b')
+  ])
+  assert.deepEqual(await port.dismissed(), ['opening:a', 'opening:b', 'opening:c'])
+  assert.deepEqual(await create({store}).dismissed(), ['opening:a', 'opening:b', 'opening:c'])
+
+  const sharedStore = memoryStore()
+  const storePort1 = create({store: sharedStore})
+  const storePort2 = create({store: sharedStore})
+  await Promise.all([
+    storePort1.dismiss('opening:y'),
+    storePort2.dismiss('opening:x'),
+    storePort1.dismiss('opening:z')
+  ])
+  assert.deepEqual(await create({store: sharedStore}).dismissed(), ['opening:x', 'opening:y', 'opening:z'])
+
+  const root = freshRoot()
+  const rootPort1 = create({root})
+  const rootPort2 = create({root})
+  await Promise.all([
+    rootPort1.dismiss('opening:y'),
+    rootPort2.dismiss('opening:x'),
+    rootPort1.dismiss('opening:z')
+  ])
+  assert.deepEqual(await create({root}).dismissed(), ['opening:x', 'opening:y', 'opening:z'])
+})
+
+test('private and IP-literal hosts are rejected as public HTTPS URLs', () => {
+  const privateUrls = [
+    'https://127.0.0.1/admin',
+    'https://10.0.0.5/x',
+    'https://192.168.1.10/job',
+    'https://[::1]/x',
+    'https://2130706433/x'
+  ]
+  const digest = buildDigest(privateUrls.map(url => ({source: 'exa', 'source-url': url})))
+  assert.equal(digest.entries.length, 0)
+  assert.equal(digest.counts['invalid-leads'], privateUrls.length)
+  assert.equal(digest.counts['valid-leads'], 0)
+  for (const url of privateUrls) {
+    assert.throws(() => openingKey({'employer-url': url, role: 'Dev'}), /invalid-lead/)
+  }
+})
+
 test('empty input yields an empty deterministic digest', async () => {
   const digest = buildDigest([])
   assert.deepEqual(digest.entries, [])
   assert.equal(digest.counts['input-leads'], 0)
   assert.deepEqual(digest.counts['by-source'], {})
   const port = create({store: memoryStore()})
-  assert.deepEqual(await port.digest([]), digest)
+  assert.deepEqual(await port.buildDigest([]), digest)
   assert.deepEqual(await port.dismissed(), [])
 })

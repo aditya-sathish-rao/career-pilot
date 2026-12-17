@@ -1,6 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto'
 import {mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
-import {join} from 'node:path'
+import {isIP} from 'node:net'
+import {join, resolve} from 'node:path'
 
 // Private leads digest (Wave 4, W4-D).
 //
@@ -72,7 +73,6 @@ export type DigestOptions = {root?: string, store?: DigestStore}
 
 export type DigestPort = {
   buildDigest: (leads: unknown) => Promise<Digest>
-  digest: (leads: unknown) => Promise<Digest>
   dismiss: (keyOrLead: unknown) => Promise<string[]>
   dismissed: () => Promise<string[]>
 }
@@ -94,6 +94,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+const MAX_URL_LENGTH = 2048
+const MAX_KEY_LENGTH = MAX_URL_LENGTH + 'source:'.length + '#r:'.length + 16
+
 const trackingParameters = new Set([
   'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'mc-cid', 'mc-eid',
   '_hsenc', '_hsmi', 'igshid', 'yclid', 'rb-clickid', 's-cid', 'mkt-tok',
@@ -107,7 +110,7 @@ function isTrackingParameter(name: string): boolean {
 }
 
 function canonicalUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length > 2048) return null
+  if (typeof raw !== 'string' || raw.length > MAX_URL_LENGTH) return null
   const trimmed = raw.trim()
   if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null
   let parsed: URL
@@ -116,13 +119,16 @@ function canonicalUrl(raw: unknown): string | null {
   } catch {
     return null
   }
-  if (parsed.protocol !== 'https:' || !parsed.hostname.includes('.') ||
-      parsed.username || parsed.password || parsed.port || /\.(local|internal|localhost|lan)$/.test(parsed.hostname)) return null
+  const hostname = parsed.hostname
+  const bareHost = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
+  if (parsed.protocol !== 'https:' || !hostname.includes('.') || isIP(bareHost) ||
+      parsed.username || parsed.password || parsed.port || /\.(local|internal|localhost|lan)\.?$/.test(hostname)) return null
   for (const key of [...parsed.searchParams.keys()]) {
     if (isTrackingParameter(key)) parsed.searchParams.delete(key)
   }
   parsed.hash = ''
-  return parsed.toString()
+  const canonical = parsed.toString()
+  return canonical.length > MAX_URL_LENGTH ? null : canonical
 }
 
 function normalizeText(value: string): string {
@@ -187,15 +193,18 @@ function parseLead(raw: unknown): ValidLead | null {
   return {key, source: validSource(raw), 'source-url': sourceUrl, observedAt: observedAt(raw)}
 }
 
+function validKey(value: unknown, code: string): string {
+  if (typeof value !== 'string') fail(code)
+  const key = value.trim()
+  if (!key || key.length > MAX_KEY_LENGTH || /[\u0000-\u001f\u007f]/.test(key)) fail(code)
+  return key
+}
+
 function parseDismissed(value: unknown): Set<string> {
   if (value === undefined) return new Set()
   if (!Array.isArray(value)) fail('invalid-dismissed')
   const dismissed = new Set<string>()
-  for (const item of value) {
-    if (typeof item !== 'string' || !item.trim() || item.length > 2048 ||
-        /[\u0000-\u001f\u007f]/.test(item)) fail('invalid-dismissed')
-    dismissed.add(item.trim())
-  }
+  for (const item of value) dismissed.add(validKey(item, 'invalid-dismissed'))
   return dismissed
 }
 
@@ -203,8 +212,9 @@ export function buildDigest(leads: unknown, options: {dismissed?: Iterable<strin
   if (!Array.isArray(leads)) fail('invalid-leads')
   if (options === null || typeof options !== 'object') fail('invalid-dismissed')
   const rawDismissed = options.dismissed
-  if (rawDismissed !== undefined && (typeof rawDismissed === 'string' ||
-      !(rawDismissed as Iterable<string>)[Symbol.iterator])) fail('invalid-dismissed')
+  if (rawDismissed !== undefined && (rawDismissed === null ||
+      typeof rawDismissed === 'string' ||
+      typeof (rawDismissed as Iterable<string>)[Symbol.iterator] !== 'function')) fail('invalid-dismissed')
   const dismissed = parseDismissed(rawDismissed === undefined ? undefined : [...rawDismissed])
   const groups = new Map()
   let invalidLeads = 0
@@ -324,23 +334,42 @@ function fileStore(root: string): DigestStore {
 }
 
 function dismissalKey(keyOrLead: unknown): string {
-  if (typeof keyOrLead === 'string') {
-    const key = keyOrLead.trim()
-    if (!key || key.length > 2048 || /[\u0000-\u001f\u007f]/.test(key)) fail('invalid-dismissal-key')
-    return key
+  if (typeof keyOrLead === 'string') return validKey(keyOrLead, 'invalid-dismissal-key')
+  return validKey(openingKey(keyOrLead), 'invalid-dismissal-key')
+}
+
+const storeQueues = new WeakMap<object, Promise<void>>()
+const rootQueues = new Map<string, Promise<void>>()
+
+function serialize<T>(resource: object | string, task: () => Promise<T>): Promise<T> {
+  if (typeof resource === 'string') {
+    const previous = rootQueues.get(resource) ?? Promise.resolve()
+    const run = previous.then(task, task)
+    const settled = run.then(() => undefined, () => undefined)
+    rootQueues.set(resource, settled)
+    settled.then(() => {
+      if (rootQueues.get(resource) === settled) rootQueues.delete(resource)
+    })
+    return run
   }
-  return openingKey(keyOrLead)
+  const previous = storeQueues.get(resource) ?? Promise.resolve()
+  const run = previous.then(task, task)
+  storeQueues.set(resource, run.then(() => undefined, () => undefined))
+  return run
 }
 
 export function create(options: DigestOptions = {}): DigestPort {
   if (!isRecord(options)) fail('invalid-options')
   let store: DigestStore
+  let resource: object | string
   if (options.store !== undefined) {
     if (!isRecord(options.store) || typeof options.store.read !== 'function' ||
         typeof options.store.write !== 'function') fail('invalid-options')
     store = options.store
+    resource = store
   } else if (typeof options.root === 'string' && options.root) {
     store = fileStore(options.root)
+    resource = resolve(options.root, 'digest.json')
   } else {
     fail('invalid-options')
   }
@@ -351,14 +380,11 @@ export function create(options: DigestOptions = {}): DigestPort {
     await store.write({version: 1, dismissed: [...state.dismissed].sort()})
   }
   const port: DigestPort = {
-    async buildDigest(leads: unknown): Promise<Digest> {
+    buildDigest: (leads: unknown): Promise<Digest> => serialize(resource, async () => {
       const state = await readState()
       return buildDigest(leads, {dismissed: state.dismissed})
-    },
-    async digest(leads: unknown): Promise<Digest> {
-      return port.buildDigest(leads)
-    },
-    async dismiss(keyOrLead: unknown): Promise<string[]> {
+    }),
+    dismiss: (keyOrLead: unknown): Promise<string[]> => serialize(resource, async () => {
       const key = dismissalKey(keyOrLead)
       const state = await readState()
       if (!state.dismissed.includes(key)) {
@@ -366,11 +392,11 @@ export function create(options: DigestOptions = {}): DigestPort {
         await writeState(state)
       }
       return [...state.dismissed].sort()
-    },
-    async dismissed(): Promise<string[]> {
+    }),
+    dismissed: (): Promise<string[]> => serialize(resource, async () => {
       const state = await readState()
       return [...state.dismissed]
-    }
+    })
   }
   return port
 }

@@ -17,7 +17,7 @@ const digest = buildDigest(leads, {dismissed: ['opening:lever:luna:1']})
 // or an injected store with read()/write(state) for tests and composition):
 const port = create({root: '/private/state'})
 await port.dismiss(openingKey(lead))   // or dismiss(lead), dismiss(key)
-const next = await port.digest(leads)  // alias: port.buildDigest(leads)
+const next = await port.buildDigest(leads)
 const keys = await port.dismissed()    // sorted dismissed opening keys
 ```
 
@@ -48,8 +48,8 @@ argument throws `invalid-leads`.
    no employer URL.
 
 Canonical URLs are HTTPS-only, carry no credentials or port, have a dotted
-hostname that is not a local/internal suffix, drop tracking parameters and
-fragments. A dismissal hides exactly one opening key: a new requisition
+hostname that is not a local/internal suffix or IP literal, drop tracking
+parameters and fragments. A dismissal hides exactly one opening key: a new requisition
 (new explicit id or new posting URL) at the same employer is not hidden.
 
 ## Digest output

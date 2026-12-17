@@ -46,11 +46,13 @@ A discriminated union on `status`:
    bound must be finite, the listing must not be in the future relative to the
    injected `clock`, and it must be within the bound, else `stale-listing`.
    The transport call itself always fetches fresh data.
-7. Open status must be explicit: `status`/`state`/`application-status` of
-   `open`/`accepting`/`active`, or `open: true`, or `closed: false`.
+7. Open status must be explicit: every non-empty `status`/`state`/
+   `application-status` alias is inspected. Any `open`/`accepting`/`active`,
+   or `open: true`, or `closed: false` is an open signal;
    `closed`/`expired`/`filled`/`archived`/`no-longer-accepting`/
    `not-accepting`, `open: false` or `closed: true` mean closed (closed wins
-   on conflict). Anything else is `unknown-status`.
+   on conflict across aliases and flags). No open signal and no closed signal
+   is `unknown-status`.
 
 ## Canonical URLs and stable identity
 

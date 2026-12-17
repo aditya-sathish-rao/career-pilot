@@ -60,6 +60,26 @@ test('C2 every closed signal is rejected with the stable closed-job code, never 
   }
 })
 
+test('C2 conflicting status aliases close-wins and any open alias opens', async () => {
+  const closedConflicts = [
+    {status: 'open', state: 'closed'},
+    {status: 'open', 'application-status': 'closed'},
+    {status: 'pending', state: 'archived'},
+  ]
+  for (const change of closedConflicts) {
+    const result = await confirmOpening(lead, transportOf({...openListing, ...change}))
+    assert.equal(result.status, 'closed', JSON.stringify(change))
+    assert.equal(result.code, 'closed-job')
+    assert.equal(result.open, false)
+  }
+  const pendingOpen = await confirmOpening(lead, transportOf({...openListing, status: 'pending', state: 'open'}))
+  assert.equal(pendingOpen.status, 'confirmed')
+  assert.equal(pendingOpen.code, 'confirmed')
+  const unknown = await confirmOpening(lead, transportOf({...openListing, status: 'pending', state: 'reviewing'}))
+  assert.equal(unknown.status, 'uncertain')
+  assert.equal(unknown.code, 'unknown-status')
+})
+
 test('C3 alternate URLs for one posting collapse to one stable identity', () => {
   const variants = [
     'https://boards.greenhouse.io/luna/jobs/456',

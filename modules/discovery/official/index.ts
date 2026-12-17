@@ -265,9 +265,10 @@ export async function confirmOpening(
     }
   }
 
-  const status = firstText(listing.status, listing.state, listing['application-status']).toLowerCase()
-  const isClosed = closedStatuses.has(status) || listing.open === false || listing.closed === true
-  const isOpen = !isClosed && (openStatuses.has(status) || listing.open === true || listing.closed === false)
+  const statuses = [listing.status, listing.state, listing['application-status']]
+    .map(cleanText).filter(Boolean).map(value => value.toLowerCase())
+  const isClosed = statuses.some(value => closedStatuses.has(value)) || listing.open === false || listing.closed === true
+  const isOpen = !isClosed && (statuses.some(value => openStatuses.has(value)) || listing.open === true || listing.closed === false)
   const stableId = stableFor(canonical, explicitId)
   const job: Job = {id: stableId, company, title, url: canonical, description}
   if (isClosed) {

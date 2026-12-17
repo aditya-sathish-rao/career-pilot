@@ -28,8 +28,11 @@ const result = await syncer.syncReceipt({
 ```
 
 `syncReceipt(deps, input)` is a standalone convenience that builds a syncer
-and syncs one receipt. Prefer `createTrackerSync` when syncing repeatedly:
-it serializes calls per instance.
+and syncs one receipt. Calls for the same resolved `root` are serialized
+in-process across all `createTrackerSync` instances and standalone
+`syncReceipt` calls, so concurrent replays and concurrent receipts on one
+root share one journal without losing entries. This guarantee is per process;
+the root is assumed to have a single writer process at a time.
 
 ## Behavior
 

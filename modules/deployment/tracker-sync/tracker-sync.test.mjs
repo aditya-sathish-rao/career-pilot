@@ -139,6 +139,87 @@ test('C3: concurrent calls for the same receipt write once', async () => {
   assert.equal(a['written-revision'], b['written-revision'])
 })
 
+test('C3: Object.prototype receipt-id names sync, persist and replay', async () => {
+  for (const receiptId of ['toString', '__proto__', 'constructor']) {
+    const { state, deps, syncer } = await harness()
+    const input = { ...INPUT, 'receipt-id': receiptId }
+    const first = await syncer.syncReceipt(input)
+    assert.equal(first.outcome, 'synced', receiptId)
+    assert.equal(first.replayed, false, receiptId)
+    assert.equal(first['receipt-id'], receiptId)
+    assert.equal(state.writes.length, 1, receiptId)
+
+    const restarted = createTrackerSync(deps)
+    const second = await restarted.syncReceipt(input)
+    assert.equal(second.outcome, 'synced', receiptId)
+    assert.equal(second.replayed, true, receiptId)
+    assert.equal(second['receipt-id'], receiptId)
+    assert.equal(second['written-revision'], first['written-revision'], receiptId)
+    assert.equal(state.reads, 1, receiptId)
+    assert.equal(state.writes.length, 1, receiptId)
+
+    const conflict = await restarted.syncReceipt({ ...input, 'expected-revision': 99 })
+    assert.equal(conflict.outcome, 'held', receiptId)
+    assert.equal(conflict.code, 'receipt-conflict', receiptId)
+    assert.equal(state.writes.length, 1, receiptId)
+  }
+})
+
+test('C3: concurrent standalone syncReceipt calls on one root write once', async () => {
+  const { state, deps } = await harness()
+  const [a, b] = await Promise.all([syncReceipt(deps, INPUT), syncReceipt(deps, INPUT)])
+  assert.equal(state.writes.length, 1)
+  assert.equal(a.outcome, 'synced')
+  assert.equal(b.outcome, 'synced')
+  assert.deepEqual([a.replayed, b.replayed].sort(), [false, true])
+  assert.equal(a['written-revision'], b['written-revision'])
+})
+
+test('C3: separate instances on one root preserve both receipts under concurrent sync', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tracker-sync-'))
+  const rows = new Map([
+    ['row-a', { 'row-id': 'row-a', revision: 3, status: 'pending' }],
+    ['row-b', { 'row-id': 'row-b', revision: 3, status: 'pending' }],
+  ])
+  const writes = []
+  const deps = {
+    root,
+    clock: () => new Date('2026-01-02T03:04:05.000Z'),
+    readRow: async (rowId) => {
+      const row = rows.get(rowId)
+      return row ? { ...row } : null
+    },
+    writeRow: async (update) => {
+      writes.push(update)
+      const revision = update['expected-revision'] + 1
+      rows.set(update['row-id'], {
+        ...rows.get(update['row-id']),
+        revision,
+        status: update.status,
+        'receipt-id': update['receipt-id'],
+      })
+      return { revision }
+    },
+  }
+  const inputA = { ...INPUT, 'receipt-id': 'receipt-a', 'row-id': 'row-a' }
+  const inputB = { ...INPUT, 'receipt-id': 'receipt-b', 'row-id': 'row-b', 'job-id': 'job-2' }
+  const [a, b] = await Promise.all([
+    createTrackerSync(deps).syncReceipt(inputA),
+    createTrackerSync(deps).syncReceipt(inputB),
+  ])
+  assert.equal(a.outcome, 'synced')
+  assert.equal(b.outcome, 'synced')
+  assert.equal(writes.length, 2)
+
+  const replayA = await createTrackerSync(deps).syncReceipt(inputA)
+  const replayB = await createTrackerSync(deps).syncReceipt(inputB)
+  assert.equal(replayA.outcome, 'synced')
+  assert.equal(replayB.outcome, 'synced')
+  assert.equal(replayA.replayed, true)
+  assert.equal(replayB.replayed, true)
+  assert.equal(writes.length, 2)
+})
+
 test('C3: same receipt with a different key is held as receipt-conflict, no extra write', async () => {
   const { state, syncer } = await harness()
   await syncer.syncReceipt(INPUT)

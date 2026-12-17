@@ -19,7 +19,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 
 export type TrackerSyncErrorCode =
   | 'invalid-root'
@@ -150,6 +150,9 @@ type JournalEntry = {
 
 type Journal = { version: 1, entries: Record<string, JournalEntry> }
 
+const createEntries = (): Record<string, JournalEntry> =>
+  Object.create(null) as Record<string, JournalEntry>
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -229,7 +232,7 @@ const parseJournal = (text: string): Journal => {
   if (!isRecord(value) || value.version !== 1 || !isRecord(value.entries)) {
     throw new TrackerSyncError('tracker-sync-corrupt')
   }
-  const entries: Record<string, JournalEntry> = {}
+  const entries = createEntries()
   for (const [receiptId, entry] of Object.entries(value.entries)) {
     if (!isRecord(entry) || !isRecord(entry.update)) {
       throw new TrackerSyncError('tracker-sync-corrupt')
@@ -287,7 +290,7 @@ export const createTrackerSync = (deps: TrackerSyncDeps): TrackerSync => {
     throw new TrackerSyncError('invalid-options')
   }
 
-  const root = deps.root
+  const root = resolve(deps.root)
   const journalPath = join(root, JOURNAL_NAME)
   const clock: TrackerSyncClock = deps.clock ?? (() => new Date())
   const render: TrackerUpdateRenderer = deps.renderUpdate ?? renderTrackerUpdate
@@ -309,7 +312,9 @@ export const createTrackerSync = (deps: TrackerSyncDeps): TrackerSync => {
     try {
       text = await readFile(journalPath, 'utf8')
     } catch (cause) {
-      if ((cause as { code?: string }).code === 'ENOENT') return { version: 1, entries: {} }
+      if ((cause as { code?: string }).code === 'ENOENT') {
+        return { version: 1, entries: createEntries() }
+      }
       throw new TrackerSyncError('tracker-sync-io', { cause })
     }
     return parseJournal(text)
@@ -334,7 +339,9 @@ export const createTrackerSync = (deps: TrackerSyncDeps): TrackerSync => {
     }
 
     const journal = await loadJournal()
-    const prior = journal.entries[input['receipt-id']]
+    const prior = Object.hasOwn(journal.entries, input['receipt-id'])
+      ? journal.entries[input['receipt-id']]
+      : undefined
     if (prior) {
       const sameKey =
         prior.update['row-id'] === input['row-id'] &&
@@ -457,17 +464,26 @@ export const createTrackerSync = (deps: TrackerSyncDeps): TrackerSync => {
     }
   }
 
-  let tail: Promise<unknown> = Promise.resolve()
-  const syncReceipt = (input: SyncReceiptInput): Promise<SyncReceiptResult> => {
-    const run = tail.then(() => syncOnce(input))
-    tail = run.then(
-      () => undefined,
-      () => undefined,
-    )
-    return run
-  }
+  const syncReceipt = (input: SyncReceiptInput): Promise<SyncReceiptResult> =>
+    serializeForRoot(root, () => syncOnce(input))
 
   return { syncReceipt }
+}
+
+const rootTails = new Map<string, Promise<void>>()
+
+function serializeForRoot<T>(root: string, task: () => Promise<T>): Promise<T> {
+  const previous = rootTails.get(root) ?? Promise.resolve()
+  const run = previous.then(task)
+  const tail = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  rootTails.set(root, tail)
+  void tail.then(() => {
+    if (rootTails.get(root) === tail) rootTails.delete(root)
+  })
+  return run
 }
 
 /** Standalone convenience: build a syncer from deps and sync one receipt. */

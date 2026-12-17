@@ -35,10 +35,14 @@ const result = await runTick(schedule, { 'now-ms': nowMs, store, lock, reconcile
   Returns `{ action, 'batch-id', 'creates-batch', 'slot-ms', capacity,
   'missed-slots-coalesced' }` where `slot-ms` is the current interval
   slot and `batch-id` is `batch-<slot-ms>`.
-- `runTick(schedule, deps)` - inside `lock.runExclusive(...)`: calls
-  `reconcile()` first, then reads claimed batch ids from `store`,
-  plans the tick with the reconciled `'used-or-reserved'` count, and
-  claims the batch via `store.claimBatch` only on a `run` decision.
+- `runTick(schedule, deps)` - validates the schedule, tick, and state
+  first. Skips that do not depend on reconciled capacity
+  (`skip-disabled`, `skip-paused`, `skip-missed`, `skip-overlap`) return
+  before taking the lock or calling `reconcile()`, as do malformed
+  inputs. On the runnable path, inside `lock.runExclusive(...)` it calls
+  `reconcile()` first, then reads claimed batch ids from `store`, plans
+  the tick with the reconciled `'used-or-reserved'` count, and claims
+  the batch via `store.claimBatch` only on a `run` decision.
   Skips write nothing; claimed history is preserved. If `claimBatch`
   reports the id already claimed, the result becomes `skip-duplicate`.
 

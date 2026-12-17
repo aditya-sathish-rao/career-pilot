@@ -277,14 +277,22 @@ export const runTick = async (
   if (!lock || typeof lock.runExclusive !== 'function') fail('invalid-input')
   if (typeof reconcile !== 'function') fail('invalid-input')
   const plan = parseSchedule(schedule)
+  const tickInput: Record<string, unknown> = { 'now-ms': deps['now-ms'] }
+  if (deps['scheduled-slot-ms'] !== undefined) tickInput['scheduled-slot-ms'] = deps['scheduled-slot-ms']
+  const tick = parseTick(tickInput)
+  const st = parseState(deps.state)
+  const precheck = planTick(plan, tick, st)
+  if (
+    precheck.action === 'skip-disabled' ||
+    precheck.action === 'skip-paused' ||
+    precheck.action === 'skip-missed' ||
+    precheck.action === 'skip-overlap'
+  ) return precheck
   return lock.runExclusive(async () => {
     const reconciled = await reconcile()
     if (!isRecord(reconciled) || !isNonNegSafeInt(reconciled['used-or-reserved'])) fail('invalid-reconcile-result')
     const claimed = await store.listBatchIds()
     if (!Array.isArray(claimed)) fail('invalid-input')
-    const tick: TickInput = { 'now-ms': deps['now-ms'] }
-    if (deps['scheduled-slot-ms'] !== undefined) tick['scheduled-slot-ms'] = deps['scheduled-slot-ms']
-    const st = parseState(deps.state)
     const decision = planTick(plan, tick, { ...st, 'batch-ids': [...st['batch-ids'], ...claimed], 'used-or-reserved': reconciled['used-or-reserved'] })
     if (decision.action !== 'run' || decision['batch-id'] === null) return decision
     const claimedNow = await store.claimBatch(decision['batch-id'])

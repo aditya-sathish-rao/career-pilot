@@ -175,13 +175,14 @@ test('C3: prototype-adjacent hold-reason tokens stay plain counters (table-drive
   assert.equal({}.polluted, undefined)
 })
 
-test('accepts field aliases on normalized-style records without leaking them', () => {
+test('contract: W5-C hold codes survive mapping, including digit-leading and >64-char codes', () => {
+  const digitLeading = '404-not-found'
+  const longCode = 'a'.repeat(80)
   const out = summarizeDay([
-    {'event-id': 'v1', stage: 'held', at: '2026-03-02T15:00:00.000Z', 'job-id': 'job-9', reason: 'form-drift'},
+    ev({id: 'h1', stage: 'held', 'opening-id': 'op-a', 'hold-reason': digitLeading}),
+    ev({id: 'h2', stage: 'held', 'opening-id': 'op-b', 'hold-reason': longCode}),
   ], {day: DAY, timezone: TZ})
-  assert.equal(out.counts.held, 1)
-  assert.deepEqual(out['hold-reasons'], {'form-drift': 1})
-  assert.equal(JSON.stringify(out).includes('job-9'), false)
+  assert.deepEqual(out['hold-reasons'], {[digitLeading]: 1, [longCode]: 1})
 })
 
 test('deterministic: offset-less timestamps and nonexistent calendar dates are invalid', () => {
@@ -225,17 +226,41 @@ test('contract: normalized records produced by the documented W7-I mapping aggre
   assert.equal(JSON.stringify(out).includes('message'), false)
 })
 
-test('contract: raw stored records are not normalized input and must be adapted by W7-I', () => {
+test('contract: raw stored records and non-canonical fields are invalid and never counted', () => {
   const out = summarizeDay([
     // raw v1 Event: no id or stage
     {'job-id': 'job-9', digest: null, from: null, to: 'found', actor: 'runner', at: '2026-03-02T15:00:00.000Z', reason: 'found'},
-    // raw reconcile RunnerEvent: opening-key object and stored state name
-    {'event-id': 'evt-1', 'opening-key': {provider: 'p', 'employer-board': 'b', 'posting-id': 'x'}, to: 'found', at: '2026-03-02T15:01:00.000Z'},
-    // raw W5-C HoldReason object collapses to unknown, never leaks message
-    {id: 'h1', stage: 'held', at: '2026-03-02T15:02:00.000Z', 'hold-reason': {code: 'form-drift', message: 'secret reason text'}},
+    // raw reconcile RunnerEvent with a stored state that collides with a normalized stage
+    {'event-id': 'evt-1', 'opening-key': {provider: 'p', 'employer-board': 'b', 'posting-id': 'x'}, to: 'approved', at: '2026-03-02T15:01:00.000Z'},
+    {'event-id': 'evt-2', 'opening-key': {provider: 'p', 'employer-board': 'b', 'posting-id': 'x'}, to: 'approved', at: '2026-03-02T15:02:00.000Z'},
+    // alias fields are not substitutes for missing canonical fields
+    {'event-id': 'alias-id', stage: 'discovered', at: '2026-03-02T15:03:00.000Z'},
+    {id: 'alias-stage', to: 'discovered', at: '2026-03-02T15:04:00.000Z'},
+    // object reasons and object opening ids are malformed, never silently accepted
+    {id: 'h1', stage: 'held', at: '2026-03-02T15:07:00.000Z', 'hold-reason': {code: 'form-drift', message: 'secret reason text'}},
+    {id: 'o1', stage: 'discovered', at: '2026-03-02T15:08:00.000Z', 'opening-id': {provider: 'p', 'employer-board': 'b', 'posting-id': 'x'}},
   ], {day: DAY, timezone: TZ})
-  assert.equal(out['unique-events'], 1)
-  assert.equal(out['invalid-events'], 2)
-  assert.deepEqual(out['hold-reasons'], {unknown: 1})
+  assert.equal(out['unique-events'], 0)
+  assert.equal(out['invalid-events'], 7)
+  assert.deepEqual(out['hold-reasons'], {})
+  assert.deepEqual(out.counts, {
+    discovered: 0, eligible: 0, rejected: 0, held: 0, prepared: 0,
+    approved: 0, 'awaiting-owner': 0, confirmed: 0, 'needs-intervention': 0,
+  })
   assert.equal(JSON.stringify(out).includes('secret reason text'), false)
+})
+
+test('contract: non-canonical alias fields on otherwise valid events are ignored, not interpreted', () => {
+  const out = summarizeDay([
+    {id: 'alias-opening', stage: 'discovered', at: '2026-03-02T15:05:00.000Z', 'job-id': 'job-9'},
+    {id: 'alias-reason', stage: 'held', at: '2026-03-02T15:06:00.000Z', reason: 'form-drift'},
+  ], {day: DAY, timezone: TZ})
+  assert.equal(out.counts.discovered, 1)
+  assert.equal(out.counts.held, 1)
+  assert.deepEqual(out['hold-reasons'], {unknown: 1})
+  assert.equal(out['unique-events'], 2)
+  assert.equal(out['invalid-events'], 0)
+  const text = JSON.stringify(out)
+  assert.equal(text.includes('job-9'), false)
+  assert.equal(text.includes('form-drift'), false)
 })

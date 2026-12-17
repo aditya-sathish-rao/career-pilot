@@ -48,8 +48,7 @@ const STAGES: MetricStage[] = [
 ]
 const STAGE_SET = new Set<string>(STAGES)
 const HOLD_STAGES = new Set(['held', 'needs-intervention'])
-const REASON_TOKEN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
-const MAX_REASON_LENGTH = 64
+const REASON_TOKEN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const DAY_FORMAT = /^\d{4}-\d{2}-\d{2}$/
 const TIMESTAMP_FORMAT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/
 
@@ -66,18 +65,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-function stringField(r: Record<string, unknown>, ...names: string[]): string | undefined {
-  for (const n of names) {
-    const v = r[n]
-    if (typeof v === 'string' && v.length > 0) return v
-  }
-  return undefined
-}
-
 function holdReasonKey(raw: unknown): string {
   if (typeof raw !== 'string') return 'unknown'
   const lowered = raw.trim().toLowerCase()
-  if (lowered.length === 0 || lowered.length > MAX_REASON_LENGTH) return 'unknown'
+  if (lowered.length === 0) return 'unknown'
   return REASON_TOKEN.test(lowered) ? lowered : 'unknown'
 }
 
@@ -107,14 +98,19 @@ function parseTimestamp(raw: string): number | null {
 
 function parseEvent(raw: unknown): Parsed | null {
   if (!isRecord(raw)) return null
-  const id = stringField(raw, 'id', 'event-id')
-  const stage = stringField(raw, 'stage', 'to')
-  const at = stringField(raw, 'at')
-  if (!id || !stage || !STAGE_SET.has(stage) || !at) return null
+  const id = raw.id
+  const stage = raw.stage
+  const at = raw.at
+  if (typeof id !== 'string' || id.length === 0) return null
+  if (typeof stage !== 'string' || !STAGE_SET.has(stage)) return null
+  if (typeof at !== 'string' || at.length === 0) return null
   const atMs = parseTimestamp(at)
   if (atMs === null) return null
-  const subject = stringField(raw, 'opening-id', 'openingId', 'job-id', 'jobId') ?? `event:${id}`
-  const reasonRaw = raw['hold-reason'] ?? raw.holdReason ?? raw.reason
+  const opening = raw['opening-id']
+  if (opening !== undefined && (typeof opening !== 'string' || opening.length === 0)) return null
+  const reasonRaw = raw['hold-reason']
+  if (reasonRaw !== undefined && reasonRaw !== null && typeof reasonRaw !== 'string') return null
+  const subject = opening ?? `event:${id}`
   const reason = HOLD_STAGES.has(stage) ? holdReasonKey(reasonRaw) : ''
   const key = [id, stage, at, subject, reason].join('\u0000')
   return {id, stage: stage as MetricStage, atMs, subject, reason, key}

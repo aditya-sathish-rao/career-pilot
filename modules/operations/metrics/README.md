@@ -19,27 +19,28 @@ and anything malformed is skipped and tallied, never copied to the output.
 }
 ```
 
-- `id` (alias `event-id`): stable event id, required. Deduplication key.
-- `stage` (alias `to`): one of `discovered`, `eligible`, `rejected`, `held`,
-  `prepared`, `approved`, `awaiting-owner`, `confirmed`, `needs-intervention`.
+- `id`: stable event id, required. Deduplication key.
+- `stage`: one of `discovered`, `eligible`, `rejected`, `held`, `prepared`,
+  `approved`, `awaiting-owner`, `confirmed`, `needs-intervention`.
 - `at`: ISO timestamp with an explicit timezone offset (`Z` or `+/-HH:MM`);
   its calendar day in the configured timezone decides inclusion. Offset-less
   timestamps and nonexistent calendar dates such as `2026-02-30` are invalid
   and tallied in `invalid-events`.
-- `opening-id` (aliases `openingId`, `job-id`, `jobId`): opaque subject used
-  only to count distinct openings per stage. Never emitted. When absent, the
-  event id itself is the subject, so the event counts once per stage.
-- `hold-reason` (aliases `holdReason`, `reason`): only read for `held` and
-  `needs-intervention` events. Only a single kebab-case token
-  (`/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/`, max 64 chars, case-normalized to lower
-  case) survives; anything else - free text, URLs, missing - becomes
-  `unknown`.
+- `opening-id`: opaque string subject used only to count distinct openings
+  per stage. Never emitted. When absent, the event id itself is the subject,
+  so the event counts once per stage.
+- `hold-reason`: only read for `held` and `needs-intervention` events. Only a
+  single kebab-case token (`/^[a-z0-9]+(-[a-z0-9]+)*$/`, case-normalized to
+  lower case) survives; anything else - free text, URLs, missing - becomes
+  `unknown`. This matches the W5-C hold-code shape without a length cap.
 
 All other fields (`url`, `company`, `note`, digests, actor, ...) are ignored
 and can never appear in the summary.
 
-The field aliases are conveniences for normalized-style records only. They do
-not make raw stored records parseable: see the W7-I mapping below.
+The normalized event shape is the only accepted input; raw stored records are
+not directly parseable and are tallied as invalid until adapted as described
+below. Present fields must match the types above, so an object reason or
+object opening id is malformed rather than silently accepted.
 
 ## Integration with stored records (W7-I)
 
@@ -73,7 +74,7 @@ must be adapted by W7-I before calling it:
 | `to: 'pending-owner'` | `stage: 'awaiting-owner'` |
 | `to: 'applied'` | `stage: 'confirmed'` |
 | hold/error record with no state transition | `stage: 'needs-intervention'` |
-| W5-C `HoldReason` `{code, message}` | `hold-reason: code` (never `message`) |
+| W5-C `HoldReason` `{code, message}` | `hold-reason: code` (never `message`; matches W5-C `HOLD_CODE`) |
 
 Target states already matching a normalized stage (`held`, `rejected`,
 `approved`, ...) pass through unchanged. The stored `at` timestamp is copied

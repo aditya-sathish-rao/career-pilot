@@ -72,6 +72,7 @@ function validatePlan(plan: unknown): StopCode | null {
     if (typeof op.kind !== 'string') return 'invalid-plan'
     if (!SUPPORTED.has(op.kind)) return 'unsupported-operation'
     if (typeof op['field-id'] !== 'string' || op['field-id'] === '') return 'invalid-plan'
+    if (!seenFields.has(op['field-id'])) return 'invalid-plan'
     if (seenOps.has(op['field-id'])) return 'invalid-plan'
     seenOps.add(op['field-id'])
     if (op.kind === 'fill') {
@@ -93,16 +94,33 @@ function validBrowser(browser: unknown): browser is BrowserPort {
   return ['inspect', 'fill', 'upload', 'readValue'].every(m => typeof browser[m] === 'function')
 }
 
+function parseSnapshot(value: unknown): Snapshot | null {
+  if (!isRecord(value)) return null
+  if (typeof value.url !== 'string' || typeof value.state !== 'string') return null
+  if (!Array.isArray(value.fields)) return null
+  const ids = new Set<string>()
+  const fields: SnapshotField[] = []
+  for (const field of value.fields) {
+    if (!isRecord(field) || typeof field.id !== 'string') return null
+    if (ids.has(field.id)) return null
+    ids.add(field.id)
+    if (Object.hasOwn(field, 'option-ids')) {
+      if (!isStringArray(field['option-ids'])) return null
+      fields.push({id: field.id, 'option-ids': [...field['option-ids']]})
+    } else {
+      fields.push({id: field.id})
+    }
+  }
+  return {url: value.url, state: value.state, fields}
+}
+
 function drifted(plan: PrefillPlan, snapshot: Snapshot): boolean {
-  if (!Array.isArray(snapshot.fields)) return true
   const expected = new Map(plan['expected-fields'].map(f => [f['field-id'], f['option-ids']]))
   if (snapshot.fields.length !== expected.size) return true
   for (const field of snapshot.fields) {
-    if (!isRecord(field) || typeof field.id !== 'string') return true
     const want = expected.get(field.id)
     if (want === undefined) return true
     const got = field['option-ids'] ?? []
-    if (!isStringArray(got)) return true
     if (got.length !== want.length || got.some((v, i) => v !== want[i])) return true
   }
   return false
@@ -125,15 +143,14 @@ export async function prefill(plan: unknown, browser: unknown): Promise<PrefillR
 
   for (const op of typed.operations) {
     const fieldId = op['field-id']
-    let snapshot: Snapshot
+    let rawSnapshot: unknown
     try {
-      snapshot = await browser.inspect()
+      rawSnapshot = await browser.inspect()
     } catch {
       return stopped('browser-error', applied, fieldId)
     }
-    if (!isRecord(snapshot) || typeof snapshot.url !== 'string' || typeof snapshot.state !== 'string') {
-      return stopped('invalid-snapshot', applied, fieldId)
-    }
+    const snapshot = parseSnapshot(rawSnapshot)
+    if (!snapshot) return stopped('invalid-snapshot', applied, fieldId)
     if (snapshot.state === 'login') return stopped('login-required', applied, fieldId)
     if (snapshot.state === 'challenge' || snapshot.state === 'attestation') {
       return stopped('challenge-required', applied, fieldId)

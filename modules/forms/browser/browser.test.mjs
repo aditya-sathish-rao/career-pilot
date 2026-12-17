@@ -191,6 +191,7 @@ const refused = [
     {kind: 'fill', 'field-id': 'name', value: 'a'},
     {kind: 'fill', 'field-id': 'name', value: 'b'},
   ]), 'invalid-plan'],
+  ['operation field outside expected-fields', plan([{kind: 'fill', 'field-id': 'ssn', value: 'x'}]), 'invalid-plan'],
   ['operations not an array', {'expected-url': 'https://example.test/apply', 'expected-fields': [], operations: {}}, 'invalid-plan'],
   ['missing expected fields', {'expected-url': 'https://example.test/apply', operations: []}, 'invalid-plan'],
   ['null plan', null, 'invalid-plan'],
@@ -205,6 +206,33 @@ for (const [label, badPlan, code] of refused) {
     assert.deepEqual(browser.calls, [])
   })
 }
+
+const malformedSnapshots = [
+  ['fields null', {url: 'https://example.test/apply', state: 'ready', fields: null}],
+  ['non-record field', {url: 'https://example.test/apply', state: 'ready', fields: [null]}],
+  ['non-string field id', {url: 'https://example.test/apply', state: 'ready', fields: [{id: 1}]}],
+  ['option-ids string', {url: 'https://example.test/apply', state: 'ready', fields: [{id: 'name', 'option-ids': 'us'}]}],
+  ['option-ids null', {url: 'https://example.test/apply', state: 'ready', fields: [{id: 'name', 'option-ids': null}]}],
+  ['duplicate field ids', {url: 'https://example.test/apply', state: 'ready', fields: [{id: 'name'}, {id: 'name'}]}],
+]
+for (const [label, snapshot] of malformedSnapshots) {
+  test(`C3 malformed snapshot is reported as invalid-snapshot: ${label}`, async () => {
+    const browser = fakeBrowser()
+    browser.inspect = async () => { browser.calls.push('inspect'); return snapshot }
+    const result = await prefill(plan([{kind: 'fill', 'field-id': 'name', value: 'Ada Synthetic'}]), browser)
+    assert.equal(result.status, 'stopped')
+    assert.equal(result.code, 'invalid-snapshot', label)
+    assert.deepEqual(result.applied, [])
+    assert.deepEqual(browser.calls, ['inspect'])
+  })
+}
+
+test('C3 absent option-ids on a snapshot field defaults to an empty option set', async () => {
+  const browser = fakeBrowser({fields: [{id: 'name'}, {id: 'country', 'option-ids': ['us', 'ca']}, {id: 'resume'}]})
+  const result = await prefill(plan([{kind: 'fill', 'field-id': 'name', value: 'Ada Synthetic'}]), browser)
+  assert.equal(result.status, 'filled')
+  assert.deepEqual(result.applied, [{kind: 'fill', 'field-id': 'name', value: 'Ada Synthetic'}])
+})
 
 test('C4 browser failure is reported once, never retried', async () => {
   const browser = fakeBrowser()

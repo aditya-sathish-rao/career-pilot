@@ -33,7 +33,6 @@ export type GreenhouseSnapshot = {
 export type GreenhouseReader = () => unknown
 export type ReadGreenhouseOptions = {
   expected?: GreenhouseSnapshot
-  reader?: GreenhouseReader
 }
 
 type Raw = {[key: string]: unknown}
@@ -71,20 +70,20 @@ function idString(value: unknown, where: string): string {
   return fail('invalid-page', `${where} needs an id`)
 }
 
-const TYPE_MAP: {[key: string]: GreenhouseFieldType} = {
-  text: 'text', short_text: 'text', single_line: 'text', 'single-line': 'text',
-  textarea: 'textarea', long_text: 'textarea', paragraph: 'textarea',
-  select: 'select', dropdown: 'select', single_select: 'select', 'single-select': 'select',
-  multi_select: 'multi-select', 'multi-select': 'multi-select',
-  radio: 'radio', multiple_choice: 'radio', 'multiple-choice': 'radio',
-  checkbox: 'checkbox', boolean: 'checkbox',
-  file: 'file', attachment: 'file',
-  date: 'date', number: 'number', numeric: 'number',
-}
+const TYPE_MAP = new Map<string, GreenhouseFieldType>([
+  ['text', 'text'], ['short_text', 'text'], ['single_line', 'text'], ['single-line', 'text'],
+  ['textarea', 'textarea'], ['long_text', 'textarea'], ['paragraph', 'textarea'],
+  ['select', 'select'], ['dropdown', 'select'], ['single_select', 'select'], ['single-select', 'select'],
+  ['multi_select', 'multi-select'], ['multi-select', 'multi-select'],
+  ['radio', 'radio'], ['multiple_choice', 'radio'], ['multiple-choice', 'radio'],
+  ['checkbox', 'checkbox'], ['boolean', 'checkbox'],
+  ['file', 'file'], ['attachment', 'file'],
+  ['date', 'date'], ['number', 'number'], ['numeric', 'number'],
+])
 
 function normalizeType(value: unknown, where: string): GreenhouseFieldType {
   if (typeof value !== 'string') fail('invalid-page', `${where} needs a type`)
-  const mapped = TYPE_MAP[(value as string).trim().toLowerCase()]
+  const mapped = TYPE_MAP.get((value as string).trim().toLowerCase())
   if (!mapped) fail('invalid-page', `${where} has unsupported type ${String(value)}`)
   return mapped
 }
@@ -109,7 +108,7 @@ function normalizeOptions(raw: unknown, type: GreenhouseFieldType, where: string
   if (raw === undefined) return []
   if (!Array.isArray(raw)) fail('invalid-page', `${where} options must be an array`)
   if (!CHOICE_TYPES.includes(type) && raw.length > 0) fail('invalid-page', `${where} of type ${type} must not carry options`)
-  const seen: {[key: string]: boolean} = {}
+  const seen = new Set<string>()
   const out: GreenhouseOption[] = []
   for (const entry of raw) {
     if (!isRecord(entry)) fail('invalid-page', `${where} option must be an object`)
@@ -117,8 +116,8 @@ function normalizeOptions(raw: unknown, type: GreenhouseFieldType, where: string
     if (rawId === undefined || rawId === null) fail('invalid-page', `${where} option needs a value`)
     const optionId = idString(rawId, `${where} option`)
     const label = requireLabel(entry.label ?? entry.text, `${where} option ${optionId}`)
-    if (seen[optionId]) fail('duplicate-option-id', optionId, undefined)
-    seen[optionId] = true
+    if (seen.has(optionId)) fail('duplicate-option-id', optionId, undefined)
+    seen.add(optionId)
     out.push({'option-id': optionId, label})
   }
   return out
@@ -166,7 +165,7 @@ function arraySection(page: Raw, key: string): Raw[] {
 
 function buildFields(page: Raw): GreenhouseField[] {
   const pending: PendingField[] = []
-  const questionFieldByQuestion: {[key: string]: string} = {}
+  const questionFieldByQuestion = new Map<string, string>()
 
   for (const [index, raw] of arraySection(page, 'fields').entries()) {
     const where = `fields[${index}]`
@@ -211,10 +210,11 @@ function buildFields(page: Raw): GreenhouseField[] {
         'visible-when': null,
       }
       if (type === 'file') field.accept = normalizeAccept(firstDefined(entry, ['accept', 'accepted-types', 'acceptedTypes']), subWhere)
-      if (!(questionId in questionFieldByQuestion)) questionFieldByQuestion[questionId] = fieldId
+      if (!questionFieldByQuestion.has(questionId)) questionFieldByQuestion.set(questionId, fieldId)
+      const subVisibleRaw = firstDefined(entry, ['visible-when', 'visibleWhen', 'visible_only_if'])
       pending.push({
         field,
-        rawVisibleWhen: firstDefined(entry, ['visible-when', 'visibleWhen', 'visible_only_if']) ?? visibleRaw,
+        rawVisibleWhen: subVisibleRaw !== undefined ? subVisibleRaw : visibleRaw,
       })
     })
   }
@@ -224,10 +224,12 @@ function buildFields(page: Raw): GreenhouseField[] {
     const fieldId = idString(firstDefined(raw, ['id', 'name', 'field-id', 'fieldId']), where)
     if (raw.type !== undefined && normalizeType(raw.type, where) !== 'file') fail('invalid-page', `${where} type must be file`)
     const accept = normalizeAccept(firstDefined(raw, ['accept', 'accepted-types', 'acceptedTypes']), where)
+    const label = requireLabel(raw.label ?? raw.name, where)
+    const required = optionalBool(raw.required, false, where)
     const existing = pending.find(p => p.field['field-id'] === fieldId)
     if (existing && existing.field.type === 'file') {
       // Same upload described twice: merge accept list and required flag.
-      existing.field.required = existing.field.required || optionalBool(raw.required, false, where)
+      existing.field.required = existing.field.required || required
       for (const ext of accept) {
         if (!existing.field.accept) existing.field.accept = []
         if (!existing.field.accept.includes(ext)) existing.field.accept.push(ext)
@@ -238,8 +240,8 @@ function buildFields(page: Raw): GreenhouseField[] {
       'field-id': fieldId,
       kind: 'upload',
       type: 'file',
-      label: requireLabel(raw.label ?? raw.name, where),
-      required: optionalBool(raw.required, false, where),
+      label,
+      required,
       options: [],
       'visible-when': null,
       accept,
@@ -247,17 +249,17 @@ function buildFields(page: Raw): GreenhouseField[] {
     pending.push({field, rawVisibleWhen: firstDefined(raw, ['visible-when', 'visibleWhen'])})
   }
 
-  const seen: {[key: string]: boolean} = {}
+  const seen = new Set<string>()
   for (const {field} of pending) {
-    if (seen[field['field-id']]) fail('duplicate-field-id', field['field-id'], field['field-id'])
-    seen[field['field-id']] = true
+    if (seen.has(field['field-id'])) fail('duplicate-field-id', field['field-id'], field['field-id'])
+    seen.add(field['field-id'])
   }
 
   for (const item of pending) {
     const visible = normalizeVisibleWhen(item.rawVisibleWhen, item.field['field-id'])
     if (!visible) continue
     const targetId = visible['field-id'].startsWith('question-ref:')
-      ? questionFieldByQuestion[visible['field-id'].slice('question-ref:'.length)]
+      ? questionFieldByQuestion.get(visible['field-id'].slice('question-ref:'.length))
       : visible['field-id']
     if (!targetId) fail('invalid-page', `${item.field['field-id']} visible-when references an unknown question`)
     const target = pending.find(p => p.field['field-id'] === targetId)
@@ -312,38 +314,39 @@ function validateExpected(expected: unknown): GreenhouseSnapshot {
 
 function assertMatchesExpected(snapshot: GreenhouseSnapshot, expected: GreenhouseSnapshot): void {
   if (snapshot['posting-id'] !== expected['posting-id']) fail('snapshot-drift', 'posting changed')
-  const expectedById: {[key: string]: GreenhouseField} = {}
-  for (const field of expected.fields) expectedById[field['field-id']] = field
+  const expectedById = new Map<string, GreenhouseField>()
+  for (const field of expected.fields) expectedById.set(field['field-id'], field)
   const currentIds = snapshot.fields.map(f => f['field-id'])
-  if (currentIds.length !== expected.fields.length || currentIds.some(id => !(id in expectedById))) {
+  if (currentIds.length !== expected.fields.length || currentIds.some(id => !expectedById.has(id))) {
     fail('snapshot-drift', 'field set changed')
   }
   // Option identity is checked before any other drift: a changed option ID
   // is rejected even when every label still looks identical.
   for (const field of snapshot.fields) {
-    const want = expectedById[field['field-id']]
-    const currentById: {[key: string]: string} = {}
-    for (const option of field.options) currentById[option['option-id']] = option.label
-    const wantById: {[key: string]: string} = {}
-    for (const option of want.options) wantById[option['option-id']] = option.label
-    const currentKeys = Object.keys(currentById)
-    const wantKeys = Object.keys(wantById)
-    if (currentKeys.length !== wantKeys.length || currentKeys.some(id => !(id in wantById))) {
+    const want = expectedById.get(field['field-id'])
+    if (!want) fail('snapshot-drift', 'field set changed')
+    const currentById = new Map<string, string>()
+    for (const option of field.options) currentById.set(option['option-id'], option.label)
+    const wantById = new Map<string, string>()
+    for (const option of want.options) wantById.set(option['option-id'], option.label)
+    const currentKeys = [...currentById.keys()]
+    if (currentById.size !== wantById.size || currentKeys.some(id => !wantById.has(id))) {
       fail('option-id-changed', field['field-id'], field['field-id'])
     }
     for (const id of currentKeys) {
-      if (currentById[id] !== wantById[id]) fail('option-label-changed', `${field['field-id']}:${id}`, field['field-id'])
+      if (currentById.get(id) !== wantById.get(id)) fail('option-label-changed', `${field['field-id']}:${id}`, field['field-id'])
     }
   }
   for (const field of snapshot.fields) {
-    const want = expectedById[field['field-id']]
+    const want = expectedById.get(field['field-id'])
+    if (!want) fail('snapshot-drift', 'field set changed')
     const acceptNow = field.accept ?? []
     const acceptWant = want.accept ?? []
     const visibleNow = field['visible-when']
     const visibleWant = want['visible-when']
     const visibleSame = (visibleNow === null && visibleWant === null) ||
       (visibleNow !== null && visibleWant !== null && visibleNow['field-id'] === visibleWant['field-id'] && visibleNow['option-id'] === visibleWant['option-id'])
-    if (field.type !== want.type || field.label !== want.label || field.required !== want.required || !visibleSame ||
+    if (field.kind !== want.kind || field.type !== want.type || field.label !== want.label || field.required !== want.required || !visibleSame ||
         acceptNow.length !== acceptWant.length || acceptNow.some(a => !acceptWant.includes(a))) {
       fail('snapshot-drift', field['field-id'], field['field-id'])
     }
@@ -352,14 +355,11 @@ function assertMatchesExpected(snapshot: GreenhouseSnapshot, expected: Greenhous
 
 export async function readGreenhouse(
   pageOrReader: unknown,
-  options?: ReadGreenhouseOptions | GreenhouseSnapshot,
+  options?: ReadGreenhouseOptions,
 ) {
-  const opts: ReadGreenhouseOptions = isRecord(options) && ('provider' in options || 'fields' in options) && !('expected' in options || 'reader' in options)
-    ? {expected: options as GreenhouseSnapshot}
-    : (options as ReadGreenhouseOptions | undefined) ?? {}
+  const opts: ReadGreenhouseOptions = options ?? {}
   let page: unknown = pageOrReader
   if (typeof pageOrReader === 'function') page = await (pageOrReader as GreenhouseReader)()
-  else if (typeof opts.reader === 'function') page = await opts.reader()
   if (!isRecord(page)) fail('invalid-page', 'page must be an object')
   const snapshot: GreenhouseSnapshot = {
     provider: 'greenhouse',

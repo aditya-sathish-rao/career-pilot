@@ -135,7 +135,7 @@ test('uses an injected reader and replays identically', async () => {
     return basePage()
   }
   const first = await readGreenhouse(reader)
-  const second = await readGreenhouse(reader, {expected: first, reader})
+  const second = await readGreenhouse(reader, {expected: first})
   assert.deepEqual(second, first)
   assert.equal(calls, 2)
 })
@@ -147,6 +147,73 @@ test('merges an upload listed both as a file field and in uploads', async () => 
   const resumes = snapshot.fields.filter(field => field['field-id'] === 'resume')
   assert.equal(resumes.length, 1)
   assert.deepEqual(resumes[0].accept, ['.pdf', '.docx'])
+})
+
+test('validates a duplicate upload entry before merging it', async () => {
+  const page = basePage()
+  page.fields.push({id: 'resume', label: 'Resume', type: 'file', required: true, accept: ['pdf']})
+  page.uploads[0].required = 'yes'
+  await assertRejectsCode(readGreenhouse(page), 'invalid-page')
+
+  const badLabel = basePage()
+  badLabel.fields.push({id: 'resume', label: 'Resume', type: 'file', required: true, accept: ['pdf']})
+  badLabel.uploads[0].label = 123
+  await assertRejectsCode(readGreenhouse(badLabel), 'invalid-page')
+})
+
+test('rejects kind drift between standard fields and question sub-fields', async () => {
+  const before = await readGreenhouse({posting: {id: 1}, fields: [{id: 'x', label: 'X', type: 'text'}]})
+  const drifted = {posting: {id: 1}, questions: [{id: 9, label: 'Q?', fields: [{name: 'x', label: 'X', type: 'text'}]}]}
+  await assertRejectsCode(readGreenhouse(drifted, {expected: before}), 'snapshot-drift')
+})
+
+test('does not inherit the question visibility when a sub-field explicitly sets null', async () => {
+  for (const key of ['visibleWhen', 'visible-when']) {
+    const page = {
+      posting: {id: 1},
+      questions: [
+        {id: 7001, label: 'Authorized?', fields: [{name: 'question_7001', type: 'select', values: [{value: 'yes', label: 'Yes'}]}]},
+        {
+          id: 7002,
+          label: 'Years of experience',
+          visibleWhen: {questionId: 7001, value: 'yes'},
+          fields: [{name: 'question_7002', type: 'text', [key]: null}],
+        },
+      ],
+    }
+    const snapshot = await readGreenhouse(page)
+    assert.equal(snapshot.fields[1]['visible-when'], null, key)
+  }
+})
+
+test('accepts IDs that collide with Object.prototype names', async () => {
+  const page = {
+    posting: {id: 1},
+    fields: [{id: 'constructor', label: 'Constructor', type: 'text'}],
+    questions: [
+      {
+        id: 9,
+        label: 'Q?',
+        fields: [{
+          name: 'toString',
+          type: 'select',
+          values: [{value: 'constructor', label: 'One'}, {value: '__proto__', label: 'Two'}],
+        }],
+      },
+    ],
+  }
+  const snapshot = await readGreenhouse(page)
+  assert.deepEqual(snapshot.fields.map(field => field['field-id']), ['constructor', 'toString'])
+  assert.deepEqual(snapshot.fields[1].options.map(option => option['option-id']), ['constructor', '__proto__'])
+  assert.deepEqual(await readGreenhouse(page, {expected: snapshot}), snapshot)
+
+  const duplicateField = {...page, fields: [{id: 'constructor', label: 'A', type: 'text'}, {id: 'constructor', label: 'B', type: 'text'}]}
+  await assertRejectsCode(readGreenhouse(duplicateField), 'duplicate-field-id')
+  const duplicateOption = {
+    posting: {id: 1},
+    questions: [{id: 9, label: 'Q?', fields: [{name: 'q', type: 'select', values: [{value: 'toString', label: 'A'}, {value: 'toString', label: 'B'}]}]}],
+  }
+  await assertRejectsCode(readGreenhouse(duplicateOption), 'duplicate-option-id')
 })
 
 test('rejects malformed pages with stable codes', async () => {

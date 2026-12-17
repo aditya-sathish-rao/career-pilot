@@ -33,7 +33,7 @@ Option entries accept `value`/`id`/`option-id` plus `label`/`text`. An upload li
 
 ## Expected-snapshot check
 
-Pass `{expected}` (a previous snapshot) to pin a replay. Option identity is checked first: if any field's option ID set differs from the expected snapshot, the read is rejected with `option-id-changed`, even when all labels are identical. A label change under an unchanged ID is `option-label-changed`. Posting, field-set, type, label, required, visible-when or accept drift is `snapshot-drift`. Option order alone is not drift.
+Pass `{expected}` (a previous snapshot) to pin a replay. Option identity is checked first: if any field's option ID set differs from the expected snapshot, the read is rejected with `option-id-changed`, even when all labels are identical. A label change under an unchanged ID is `option-label-changed`. Posting, field-set, kind, type, label, required, visible-when or accept drift is `snapshot-drift`. Option order alone is not drift.
 
 ## Stable error codes
 

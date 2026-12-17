@@ -23,7 +23,6 @@ export type JudgeRedaction = {field: string, kind: string}
 export type JudgeOptions = {
   transport?: Transport
   optIn?: boolean
-  enabled?: boolean
   required?: boolean
   timeoutMs?: number
 }
@@ -33,10 +32,12 @@ export type JudgeOutcome = {
   code: JudgeCode
   review: Review | null
   redactions: JudgeRedaction[]
-  issues: string[]
 }
 
 const DEFAULT_TIMEOUT_MS = 15000
+const RESERVED_MALFORMED_PREFIX = 'malformed review output:'
+const RESERVED_REFUSED = 'review refused'
+const RESERVED_UNAVAILABLE_PATTERN = /^review unavailable: ([\w-]+)$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -57,18 +58,23 @@ function holdOutcome(
     code,
     review: {verdict: 'hold', issues: [...issues], unsupported: [], digest: digestOf(digest)},
     redactions,
-    issues: [...issues],
   }
+}
+
+function isReservedFailureIssue(issue: string): boolean {
+  return issue.startsWith(RESERVED_MALFORMED_PREFIX) ||
+    issue === RESERVED_REFUSED ||
+    RESERVED_UNAVAILABLE_PATTERN.test(issue)
 }
 
 function classify(review: Review): JudgeCode {
   const issues = review.issues
-  if (issues.some(issue => issue.startsWith('malformed review output:'))) {
+  if (issues.some(issue => issue.startsWith(RESERVED_MALFORMED_PREFIX))) {
     return 'judge-malformed-result'
   }
-  if (issues.includes('review refused')) return 'judge-refused'
+  if (issues.includes(RESERVED_REFUSED)) return 'judge-refused'
   for (const issue of issues) {
-    const match = /^review unavailable: ([\w-]+)$/.exec(issue)
+    const match = RESERVED_UNAVAILABLE_PATTERN.exec(issue)
     if (!match) continue
     if (match[1] === 'timeout') return 'judge-timeout'
     if (match[1] === 'denied') return 'judge-denied'
@@ -78,6 +84,26 @@ function classify(review: Review): JudgeCode {
   if (review.verdict === 'pass') return 'review-pass'
   if (review.verdict === 'revise') return 'review-revise'
   return 'review-hold'
+}
+
+function neutralizeModelIssue(issue: unknown): unknown {
+  if (typeof issue !== 'string') return issue
+  const trimmed = issue.trim()
+  if (!isReservedFailureIssue(trimmed)) return issue
+  return `model note: ${trimmed}`
+}
+
+function sanitizeModelResponse(value: unknown): unknown {
+  if (!isRecord(value) || !Array.isArray(value.issues)) return value
+  return {...value, issues: value.issues.map(neutralizeModelIssue)}
+}
+
+function sanitizeTransportResult(result: unknown): unknown {
+  if (!isRecord(result)) return result
+  if (result.ok === true) return {...result, data: sanitizeModelResponse(result.data)}
+  if (result.ok === false) return result
+  if ('error' in result && !('verdict' in result)) return result
+  return sanitizeModelResponse(result)
 }
 
 export async function judgeDraft(
@@ -91,15 +117,9 @@ export async function judgeDraft(
     return holdOutcome('judge-invalid-options', digest, ['invalid judge options'])
   }
   const opts: Record<string, unknown> = options ?? {}
-  const {transport, optIn, enabled, required, timeoutMs} = opts as JudgeOptions
+  const {transport, optIn, required, timeoutMs} = opts as JudgeOptions
 
   if (optIn !== undefined && typeof optIn !== 'boolean') {
-    return holdOutcome('judge-invalid-options', digest, ['invalid judge options'])
-  }
-  if (enabled !== undefined && typeof enabled !== 'boolean') {
-    return holdOutcome('judge-invalid-options', digest, ['invalid judge options'])
-  }
-  if (optIn !== undefined && enabled !== undefined && optIn !== enabled) {
     return holdOutcome('judge-invalid-options', digest, ['invalid judge options'])
   }
   if (required !== undefined && typeof required !== 'boolean') {
@@ -110,9 +130,7 @@ export async function judgeDraft(
     return holdOutcome('judge-invalid-options', digest, ['invalid judge options'])
   }
 
-  const isEnabled = optIn ?? enabled ?? false
-
-  if (!isEnabled) {
+  if (optIn !== true) {
     if (required === true) {
       return holdOutcome(
         'judge-required-unavailable',
@@ -125,7 +143,6 @@ export async function judgeDraft(
       code: 'judge-disabled',
       review: null,
       redactions: [],
-      issues: [],
     }
   }
 
@@ -148,7 +165,7 @@ export async function judgeDraft(
   let review: Review
   try {
     const remote = createRemote({
-      transport,
+      transport: async packet => sanitizeTransportResult(await transport(packet)),
       optIn: true,
       maxRequests: 1,
       timeoutMs: timeoutMs ?? DEFAULT_TIMEOUT_MS,
@@ -164,6 +181,5 @@ export async function judgeDraft(
     code,
     review,
     redactions,
-    issues: [...review.issues],
   }
 }

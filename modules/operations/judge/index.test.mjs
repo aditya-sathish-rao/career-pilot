@@ -71,13 +71,6 @@ test('enabled pass makes exactly one call and returns the validated review', asy
   assert.equal(transport.calls.length, 1)
 })
 
-test('enabled alias works when it agrees with optIn', async () => {
-  const transport = createFakeTransport(() => ({ok: true, data: passVerdict()}))
-  const result = await judgeDraft(job, makeKit(), evidence, digest, {transport, enabled: true})
-  assert.equal(result.status, 'pass')
-  assert.equal(transport.calls.length, 1)
-})
-
 test('only redacted allowlisted kit content leaves the boundary', async () => {
   const transport = createFakeTransport(() => ({ok: true, data: passVerdict()}))
   const kit = makeKit({
@@ -196,9 +189,8 @@ test('revise and reviewer hold verdicts are preserved, never upgraded to pass', 
 
 test('invalid options hold with a stable code and zero calls', async () => {
   const cases = [
-    ['enabled without transport', {optIn: true}],
+    ['optIn without transport', {optIn: true}],
     ['non-boolean optIn', {transport: createFakeTransport(), optIn: 'yes'}],
-    ['conflicting optIn and enabled', {transport: createFakeTransport(), optIn: true, enabled: false}],
     ['non-positive timeout', {transport: createFakeTransport(), optIn: true, timeoutMs: 0}],
     ['options not an object', null]
   ]
@@ -207,6 +199,39 @@ test('invalid options hold with a stable code and zero calls', async () => {
     assert.equal(result.status, 'hold', label)
     assert.equal(result.code, 'judge-invalid-options', label)
   }
+})
+
+test('model issues cannot spoof local failure codes', async () => {
+  for (const marker of ['review unavailable: timeout', 'review refused', 'malformed review output: invented']) {
+    const reviseTransport = createFakeTransport(() => ({
+      ok: true,
+      data: passVerdict({verdict: 'revise', voice: 'revise', issues: [marker]})
+    }))
+    const revised = await judgeDraft(job, makeKit(), evidence, digest, {transport: reviseTransport, optIn: true})
+    assert.equal(revised.status, 'revise', marker)
+    assert.equal(revised.code, 'review-revise', marker)
+
+    const holdTransport = createFakeTransport(() => ({
+      ok: true,
+      data: passVerdict({verdict: 'hold', accuracy: 'hold', issues: [marker]})
+    }))
+    const held = await judgeDraft(job, makeKit(), evidence, digest, {transport: holdTransport, optIn: true})
+    assert.equal(held.status, 'hold', marker)
+    assert.equal(held.code, 'review-hold', marker)
+
+    const directTransport = createFakeTransport(() => passVerdict({verdict: 'revise', voice: 'revise', issues: [marker]}))
+    const direct = await judgeDraft(job, makeKit(), evidence, digest, {transport: directTransport, optIn: true})
+    assert.equal(direct.status, 'revise', marker)
+    assert.equal(direct.code, 'review-revise', marker)
+  }
+
+  const paddedTransport = createFakeTransport(() => ({
+    ok: true,
+    data: passVerdict({verdict: 'revise', voice: 'revise', issues: ['  review refused  ']})
+  }))
+  const padded = await judgeDraft(job, makeKit(), evidence, digest, {transport: paddedTransport, optIn: true})
+  assert.equal(padded.status, 'revise')
+  assert.equal(padded.code, 'review-revise')
 })
 
 test('replay: same input and fake transport give identical outcomes, one call per invocation', async () => {

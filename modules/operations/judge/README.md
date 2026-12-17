@@ -14,8 +14,7 @@ cited `Evidence[]` and caller digest (same order as `Ports.judge`), plus:
 
 - `transport` - injected fake/real transport receiving one redacted packet
   (shape defined by `modules/review`). Required only when enabled.
-- `optIn` - explicit opt-in, default `false`. `enabled` is accepted as an
-  alias; if both are present and differ the call holds as invalid options.
+- `optIn` - explicit opt-in, default `false`.
 - `required` - default `false`. When `true`, a disabled judge holds instead
   of returning the manual default, so a required review is never silently
   downgraded to manual.
@@ -28,8 +27,7 @@ It returns a `JudgeOutcome`:
   status: 'pass' | 'revise' | 'hold' | 'manual',
   code: JudgeCode,
   review: Review | null,   // null only for the manual (disabled) outcome
-  redactions: {field, kind}[],
-  issues: string[]
+  redactions: {field, kind}[]
 }
 ```
 
@@ -51,7 +49,11 @@ It returns a `JudgeOutcome`:
   `judge-refused`; any other transport failure with `judge-unavailable`.
   Raw transport error text is never propagated. A failure never upgrades to
   `pass` - manual review remains the fallback the caller chooses, never a
-  silent downgrade of a required review.
+  silent downgrade of a required review. Model-supplied issue strings that
+  match the reserved local-failure markers (`malformed review output:`,
+  `review refused`, `review unavailable: <code>`) are prefixed with
+  `model note: ` before classification, so remote issues cannot spoof local
+  failure codes.
 - Valid results keep their verdict: `review-pass`, `review-revise`,
   `review-hold`. The caller-supplied digest is preserved; model-supplied
   digests are ignored.

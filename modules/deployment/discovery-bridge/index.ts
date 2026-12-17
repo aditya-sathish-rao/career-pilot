@@ -7,7 +7,7 @@
 // make-operations-idempotent, test-behavior-not-implementation.
 import {buildDigest, openingKey} from '../../discovery/digest/index.ts'
 import type {Digest} from '../../discovery/digest/index.ts'
-import {canonicalizeUrl, confirmOpening, stableIdFor} from '../../discovery/official/index.ts'
+import {canonicalizeUrl, confirmOpening, postingIdOf, stableIdFor} from '../../discovery/official/index.ts'
 import type {Job} from '../board-bridge/index.ts'
 import {publicLink} from '../../discovery/exa/index.ts'
 import type {Lead as OfficialLead, Transport} from '../../discovery/official/index.ts'
@@ -37,7 +37,6 @@ export type EnrichSessionOptions = {
   collectLeads?: () => Promise<unknown>,
   confirmPosting?: ConfirmPosting,
   transport?: Transport,
-  clock?: () => Date,
   dismissed?: Iterable<string>,
 }
 const PROVIDERS = new Set(['greenhouse', 'lever', 'ashby'])
@@ -54,6 +53,14 @@ function text(v: unknown): string {
 function normalizeName(v: string): string {
   return v.trim().toLowerCase().replace(/\s+/g, ' ')
 }
+function employerOf(record: RecordEntry): {value: string, conflict: boolean} {
+  const values = [text(record.company), text(record.employer)].filter(Boolean)
+  return {value: values[0] ?? '', conflict: new Set(values.map(normalizeName)).size > 1}
+}
+function postingOf(...values: unknown[]): {value: string, conflict: boolean} {
+  const ids = values.map(text).filter(Boolean)
+  return {value: ids[0] ?? '', conflict: new Set(ids).size > 1}
+}
 function canonical(v: unknown): string {
   return (typeof v === 'string' && canonicalizeUrl(v)) || (typeof v === 'string' ? v : '')
 }
@@ -68,23 +75,34 @@ function parseConfirmed(lead: RecordEntry, raw: unknown): {job: Job, 'stable-id'
   if (!isRecord(raw) || raw.verified !== true || raw.open !== true || !isRecord(raw.job)) return null
   const src = raw.job
   const id = text(src.id)
-  const company = text(src.company) || text(src.employer)
+  const srcEmployer = employerOf(src)
+  const company = srcEmployer.value
   const title = text(src.title)
   const url = text(src.url) || text(src.canonicalUrl)
   const description = text(src.description)
-  if (!id || !company || !title || !description || !publicLink(url)) return null
+  if (srcEmployer.conflict || !id || !company || !title || !description || !publicLink(url)) return null
   if (id.length > 512 || CONTROL.test(id)) return null
-  const leadCompany = normalizeName(text(lead.company) || text(lead.employer))
+  const leadEmployer = employerOf(lead)
+  if (leadEmployer.conflict) return null
+  const leadCompany = normalizeName(leadEmployer.value)
   if (leadCompany && leadCompany !== normalizeName(company)) return null
   const canon = canonicalizeUrl(url)
   if (!canon) return null
   const stable = stableIdOf(raw, url)
-  const posting = text(raw['posting-id']) || text(src['posting-id'])
+  const confirmedPosting = postingOf(raw['posting-id'], src['posting-id'])
+  if (confirmedPosting.conflict) return null
+  const urlPosting = postingIdOf(canon) ?? ''
+  if (confirmedPosting.value && urlPosting && confirmedPosting.value !== urlPosting) return null
+  const posting = confirmedPosting.value || urlPosting
   if (posting && stable && !stable.endsWith(':' + posting) && stable !== posting) return null
-  const leadPosting = text(lead['posting-id'])
-  if (leadPosting && posting && leadPosting !== posting) return null
-  const urlStable = stableIdFor(canon)
-  if (leadPosting && urlStable && !urlStable.startsWith('url:') && !urlStable.endsWith(':' + leadPosting) && posting !== leadPosting) return null
+  const leadEmployerUrl = text(lead['employer-url'])
+  const leadPosting = postingOf(lead['posting-id'], leadEmployerUrl ? postingIdOf(leadEmployerUrl) : '')
+  if (leadPosting.conflict) return null
+  if (leadPosting.value) {
+    if (posting && posting !== leadPosting.value) return null
+    if (!posting && (!stable || stable.startsWith('url:') ||
+        (stable !== leadPosting.value && !stable.endsWith(':' + leadPosting.value)))) return null
+  }
   // Resolve provider/board: confirmed job fields, else confirmation board,
   // else the stable-id prefix (provider:board:posting).
   let provider = text(src['source-provider'])
@@ -152,7 +170,7 @@ export async function enrichSession(session: unknown, options: EnrichSessionOpti
   const emptyDigest = () => buildDigest([], {dismissed: options.dismissed})
   if (options.enabled !== true) return finish('disabled', null, emptyDigest(), 0)
   const confirm: ConfirmPosting | undefined = options.confirmPosting ??
-    (options.transport ? (async lead => confirmOpening(lead, options.transport!, {clock: options.clock})) : undefined)
+    (options.transport ? (async lead => confirmOpening(lead, options.transport!)) : undefined)
   if (typeof options.collectLeads !== 'function' || !confirm)
     return finish('reduced', 'extension-unavailable', emptyDigest(), 1)
   let rawLeads: unknown
@@ -177,33 +195,30 @@ export async function enrichSession(session: unknown, options: EnrichSessionOpti
     let key: string
     try { key = openingKey(raw) } catch { counts['invalid-leads']++; continue }
     if (dismissed.has(key)) { counts['dismissed-leads']++; continue }
-    if (seenLeadKeys.has(key)) { counts.duplicates++; continue }
-    seenLeadKeys.add(key)
+    const source = text(raw.source) || 'unknown'
+    const sourceUrl = raw['source-url'] as string
+    const leadIdentity = JSON.stringify([key, source, sourceUrl])
+    if (seenLeadKeys.has(leadIdentity)) { counts.duplicates++; continue }
+    seenLeadKeys.add(leadIdentity)
     let parsed: ReturnType<typeof parseConfirmed> = null
     try { parsed = parseConfirmed(raw, await confirm(structuredClone(raw) as OfficialLead)) }
     catch { failures++ }
     if (!parsed) { uncertain.push(raw); continue }
     const {job} = parsed
     const entry: Provenance = {
-      source: text(raw.source) || 'unknown',
+      source,
       'source-id': parsed['stable-id'] || null,
-      'source-url': raw['source-url'] as string,
+      'source-url': sourceUrl,
       'canonical-url': canonical(job.url),
       provider: parsed.provider,
     }
-    const existing = byId.get(job.id)
+    const existing = byId.get(job.id) ?? byUrl.get(canonical(job.url))
     if (existing) {
       const conflict = canonical(existing.url) !== canonical(job.url) ||
         normalizeName(existing.company) !== normalizeName(job.company) || existing.title !== job.title
       if (conflict) { counts.conflicts++; uncertain.push(raw); continue }
       counts.duplicates++
       mergeProvenance(provenance, existing.id, entry)
-      continue
-    }
-    const urlMatch = byUrl.get(canonical(job.url))
-    if (urlMatch) {
-      counts.duplicates++
-      mergeProvenance(provenance, urlMatch.id, entry)
       continue
     }
     nativeJobs.push(job)

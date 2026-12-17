@@ -172,3 +172,150 @@ test('dismissed lead is neither confirmed nor digested', async () => {
   assert.equal(out['discovery-coverage'].counts['dismissed-leads'], 1)
   assert.deepEqual(out['private-leads-digest'].entries, [])
 })
+
+test('distinct-source leads sharing an opening key both keep provenance when confirmed', async () => {
+  const employerUrl = 'https://job-boards.greenhouse.io/acme/jobs/77'
+  const job = {
+    id: 'greenhouse:acme:77', company: 'Acme', title: 'Platform Engineer',
+    url: employerUrl, description: 'Run platforms.',
+  }
+  const leadA = {
+    source: 'exa', 'source-url': 'https://search.example.com/results/77a',
+    excerpt: 'Acme hiring', 'observed-at': '2026-01-01T00:00:00.000Z',
+    'employer-url': employerUrl, company: 'Acme',
+  }
+  const leadB = {
+    source: 'social', 'source-url': 'https://social.example.com/posts/77b',
+    excerpt: 'Acme hiring', 'observed-at': '2026-01-02T00:00:00.000Z',
+    'employer-url': employerUrl, company: 'Acme',
+  }
+  const confirm = async () => ({
+    verified: true, open: true, 'stable-id': 'greenhouse:acme:77', job: structuredClone(job),
+  })
+  const out = await enrichSession(nativeSession(), {
+    enabled: true, collectLeads: async () => [leadA, leadB], confirmPosting: confirm,
+  })
+  assert.equal(out['successful-results'].length, 3)
+  assert.equal(out['discovery-coverage'].counts.additions, 1)
+  assert.equal(out['discovery-coverage'].counts.duplicates, 1)
+  assert.deepEqual(out.provenance['greenhouse:acme:77'].map(p => p.source), ['exa', 'social'])
+  assert.deepEqual(out.provenance['greenhouse:acme:77'].map(p => p['source-url']), [
+    leadA['source-url'], leadB['source-url'],
+  ])
+})
+
+test('distinct-source unconfirmed leads sharing an opening key both appear in the digest', async () => {
+  const employerUrl = 'https://job-boards.greenhouse.io/acme/jobs/88'
+  const leadA = {
+    source: 'exa', 'source-url': 'https://search.example.com/results/88a',
+    excerpt: 'Acme role', 'observed-at': '2026-01-01T00:00:00.000Z',
+    'employer-url': employerUrl, company: 'Acme',
+  }
+  const leadB = {
+    source: 'social', 'source-url': 'https://social.example.com/posts/88b',
+    excerpt: 'Acme role', 'observed-at': '2026-01-02T00:00:00.000Z',
+    'employer-url': employerUrl, company: 'Acme',
+  }
+  const out = await enrichSession(nativeSession(), {
+    enabled: true, collectLeads: async () => [leadA, leadB],
+    confirmPosting: async () => ({verified: false, open: false, 'digest-only': true}),
+  })
+  assert.equal(out['private-leads-digest'].counts.groups, 1)
+  assert.deepEqual(out['private-leads-digest'].entries[0].sources, ['exa', 'social'])
+  assert.deepEqual(out['private-leads-digest'].entries[0]['source-urls'], [
+    leadA['source-url'], leadB['source-url'],
+  ])
+  assert.equal(out['discovery-coverage'].counts['unresolved-leads'], 2)
+  assert.equal(out['discovery-coverage'].counts.duplicates, 0)
+})
+
+test('canonical-URL duplicate with a different company or title is held as a conflict', async () => {
+  const url = nativeJob.url
+  const companyConflictLead = {
+    source: 'exa', 'source-url': 'https://search.example.com/results/conflict-company',
+    excerpt: 'Other role', 'observed-at': '2026-01-01T00:00:00.000Z',
+    'employer-url': url, company: 'Other Co',
+  }
+  const titleConflictLead = {
+    source: 'social', 'source-url': 'https://social.example.com/posts/conflict-title',
+    excerpt: 'Luna role', 'observed-at': '2026-01-01T00:00:00.000Z',
+    'employer-url': url, company: 'Luna Labs',
+  }
+  const confirm = async lead => {
+    const company = lead['source-url'].endsWith('conflict-company') ? 'Other Co' : 'Luna Labs'
+    return {
+      verified: true, open: true,
+      job: {
+        id: 'greenhouse:acme:9', company, title: 'Other Role', url,
+        description: 'Different posting text.',
+      },
+    }
+  }
+  const out = await enrichSession(nativeSession(), {
+    enabled: true,
+    collectLeads: async () => [companyConflictLead, titleConflictLead],
+    confirmPosting: confirm,
+  })
+  assert.deepEqual(out['successful-results'], nativeSession()['successful-results'])
+  assert.equal(out['discovery-coverage'].counts.conflicts, 2)
+  assert.equal(out['discovery-coverage'].counts.duplicates, 0)
+  assert.equal(out['discovery-coverage'].counts.additions, 0)
+  assert.deepEqual(out.provenance['lever:luna:1'].map(p => p.source), ['native'])
+  assert.equal(out['private-leads-digest'].counts.groups, 1)
+  assert.equal(out['private-leads-digest'].counts['visible-leads'], 2)
+})
+
+test('conflicting company and employer hints on lead or confirmation never join', async () => {
+  const leadConflict = {
+    ...exaLead, 'source-url': 'https://search.example.com/results/lead-hint-conflict',
+    company: 'Acme', employer: 'Other Co',
+  }
+  const jobConflict = {
+    ...exaLead, 'source-url': 'https://search.example.com/results/job-hint-conflict',
+  }
+  const confirm = async lead => {
+    if (lead['source-url'].endsWith('job-hint-conflict'))
+      return {
+        verified: true, open: true, 'stable-id': 'greenhouse:acme:42',
+        job: {...confirmedJob, employer: 'Other Co'},
+      }
+    return {verified: true, open: true, 'stable-id': 'greenhouse:acme:42', job: structuredClone(confirmedJob)}
+  }
+  const out = await enrichSession(nativeSession(), {
+    enabled: true,
+    collectLeads: async () => [leadConflict, jobConflict],
+    confirmPosting: confirm,
+  })
+  assert.deepEqual(out['successful-results'], nativeSession()['successful-results'])
+  assert.equal(out['discovery-coverage'].counts.additions, 0)
+  assert.equal(out['discovery-coverage'].counts.conflicts, 0)
+  assert.equal(out['discovery-coverage'].counts['unresolved-leads'], 2)
+})
+
+test('posting ID is derived from employer-url and must match the confirmed posting', async () => {
+  const wrongPostingLead = {
+    source: 'exa', 'source-url': 'https://search.example.com/results/wrong-posting',
+    excerpt: 'Acme hiring', 'observed-at': '2026-01-01T00:00:00.000Z',
+    'employer-url': 'https://job-boards.greenhouse.io/acme/jobs/42', company: 'Acme',
+  }
+  const conflictingLeadPosting = {
+    source: 'exa', 'source-url': 'https://search.example.com/results/conflicting-posting',
+    excerpt: 'Acme hiring', 'observed-at': '2026-01-01T00:00:00.000Z',
+    'employer-url': 'https://job-boards.greenhouse.io/acme/jobs/42', 'posting-id': '7', company: 'Acme',
+  }
+  const confirm = async () => ({
+    verified: true, open: true, 'stable-id': 'greenhouse:acme:99',
+    job: {
+      id: 'greenhouse:acme:99', company: 'Acme', title: 'Platform Engineer',
+      url: 'https://job-boards.greenhouse.io/acme/jobs/99', description: 'Run platforms.',
+    },
+  })
+  const out = await enrichSession(nativeSession(), {
+    enabled: true,
+    collectLeads: async () => [wrongPostingLead, conflictingLeadPosting],
+    confirmPosting: confirm,
+  })
+  assert.deepEqual(out['successful-results'], nativeSession()['successful-results'])
+  assert.equal(out['discovery-coverage'].counts.additions, 0)
+  assert.equal(out['discovery-coverage'].counts['unresolved-leads'], 2)
+})

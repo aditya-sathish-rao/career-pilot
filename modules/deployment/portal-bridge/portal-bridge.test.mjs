@@ -216,6 +216,41 @@ test('review-1 non-plain YAML scalar syntax is held for both name and careers_ur
   }
 })
 
+test('review-2 colon without whitespace is held for entry, field and header forms', () => {
+  const cases = [
+    ['tracked_companies:# c\n  - name: Example\n    careers_url: https://example.invalid\n', candidate],
+    ['tracked_companies:\n  - careers_url:https://jobs.lever.co/luna\n', candidate],
+    ['tracked_companies:\n  - name:Luna Labs\n    careers_url: https://jobs.lever.co/other\n', candidate],
+    ['tracked_companies:\n  - name: Luna\n    careers_url:https://jobs.lever.co/luna\n', {
+      name: 'Sol', provider: 'greenhouse', careers_url: 'https://boards.greenhouse.io/sol',
+    }],
+  ]
+  for (const [badOriginal, candidateForCase] of cases) {
+    const fs = fakeFs({'portals.yml': badOriginal})
+    const plan = appendPortalFile({path: 'portals.yml', candidate: candidateForCase, ...fs})
+    assert.equal(plan.status, 'invalid', badOriginal)
+    assert.equal(plan.changed, false, badOriginal)
+    assert.equal(plan.after, badOriginal, badOriginal)
+    assert.ok(plan.issues.includes('unsupported-layout'), `${badOriginal}: got ${plan.issues}`)
+    assert.deepEqual(fs.writes, [], badOriginal)
+  }
+})
+
+test('review-3 padded existing entry URL still matches the consumer board identity', () => {
+  const urls = [
+    '"https://jobs.lever.co/luna/jobs/1 "',
+    '" https://jobs.lever.co/luna/jobs/1"',
+    '"https://jobs.lever.co/luna?utm=1 "',
+  ]
+  for (const quoted of urls) {
+    const existing = 'tracked_companies:\n  - name: Other\n    careers_url: ' + quoted + '\n'
+    const plan = planAppend({original: existing, candidate})
+    assert.equal(plan.status, 'duplicate', quoted)
+    assert.equal(plan.changed, false, quoted)
+    assert.equal(plan.after, existing, quoted)
+  }
+})
+
 test('C3 a same-name different-board addition is held, not appended', () => {
   const plan = planAppend({original, candidate: {
     name: 'example labs', provider: 'lever', careers_url: 'https://jobs.lever.co/other',

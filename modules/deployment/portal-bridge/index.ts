@@ -55,8 +55,8 @@ const CANONICAL_PROVIDER: Record<string, string> = {
   ashby: 'ashby',
 }
 const CANDIDATE_FIELDS = new Set(['name', 'provider', 'careers_url', 'enabled'])
-const ENTRY_LINE = /^  - ([A-Za-z_][^\s:]*):(.*)$/
-const FIELD_LINE = /^    ([A-Za-z_][^\s:]*):(.*)$/
+const ENTRY_LINE = /^  - ([A-Za-z_][^\s:]*):(?:[ \t](.*))?$/
+const FIELD_LINE = /^    ([A-Za-z_][^\s:]*):(?:[ \t](.*))?$/
 
 function isRecord(value: unknown): value is Dict {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -137,12 +137,12 @@ function parseScalar(raw: string): {ok: boolean, value: string} {
 
 function parseEntryLine(line: string): {field: string, raw: string} | null {
   const match = ENTRY_LINE.exec(line)
-  return match ? {field: match[1], raw: match[2]} : null
+  return match ? {field: match[1], raw: match[2] ?? ''} : null
 }
 
 function parseFieldLine(line: string): {field: string, raw: string} | null {
   const match = FIELD_LINE.exec(line)
-  return match ? {field: match[1], raw: match[2]} : null
+  return match ? {field: match[1], raw: match[2] ?? ''} : null
 }
 
 // Validate the original file against the pinned format and locate the
@@ -152,8 +152,10 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
   if (text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
     issues.push('invalid-original')
   }
-  const headers = [...text.matchAll(/^tracked_companies:[ \t]*(?:#.*)?$/gm)]
-  if (headers.length === 0) issues.push('missing-tracked-companies')
+  const headers = [...text.matchAll(/^tracked_companies:(?:[ \t]+(?:#.*)?)?$/gm)]
+  const malformedHeader = /^tracked_companies:(?![ \t]|$)/m.test(text)
+  if (headers.length === 0) issues.push(malformedHeader ? 'unsupported-layout' : 'missing-tracked-companies')
+  else if (malformedHeader) issues.push('unsupported-layout')
   if (headers.length > 1) issues.push('multiple-tracked-companies')
   if (issues.length) return {issues, offset: -1, bodyStart: -1}
 
@@ -190,13 +192,13 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
 // Parse the simple two-space entries already present, for duplicate
 // detection. The line and scalar forms here are the same ones accepted by
 // inspectOriginal. Unknown continuation keys are ignored.
-function existingEntries(text: string): {name: string, key: string | null, url: string}[] {
-  const entries: {name: string, key: string | null, url: string}[] = []
-  let current: {name: string, key: string | null, url: string} | null = null
+function existingEntries(text: string): {name: string, key: string | null}[] {
+  const entries: {name: string, key: string | null}[] = []
+  let current: {name: string, key: string | null} | null = null
   for (const line of text.split('\n')) {
     const entry = parseEntryLine(line)
     if (entry) {
-      current = {name: '', key: null, url: ''}
+      current = {name: '', key: null}
       entries.push(current)
       applyField(current, entry.field, parseScalar(entry.raw).value)
       continue
@@ -208,12 +210,11 @@ function existingEntries(text: string): {name: string, key: string | null, url: 
   return entries
 }
 
-function applyField(entry: {name: string, key: string | null, url: string}, field: string, value: string) {
+function applyField(entry: {name: string, key: string | null}, field: string, value: string) {
   if (field === 'name') entry.name = value
   if (field === 'careers_url') {
-    entry.url = value
-    const identity = boardIdentity(value)
-    entry.key = identity ? identity.key : null
+    const link = identify(value)
+    entry.key = link ? link.key : null
   }
 }
 
@@ -288,11 +289,7 @@ export function planAppend(options: {original: unknown, candidate: unknown}): Ap
   }
   const entries = existingEntries(before.slice(inspected.bodyStart, inspected.offset))
   const key = checked.identity.key
-  const url = checked.identity.url
-  const isDuplicate = entries.some(entry =>
-    entry.key === key ||
-    (entry.url !== '' && normalizeName(entry.url.replace(/\/+$/, '')) === normalizeName(url)))
-  if (isDuplicate) {
+  if (entries.some(entry => entry.key === key)) {
     return makePlan('duplicate', before, before, null, [])
   }
   if (entries.some(entry => normalizeName(entry.name) === normalizeName(checked.name))) {

@@ -70,13 +70,13 @@ function codedError(code: string): Error {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const normalizeName = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ')
-const hasControl = (value: string) => /[\x00-\x1f\x7f]/.test(value)
+const hasControl = (value: string) => /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(value)
 
 // Canonical board identity for a careers URL, or null when the URL is not
 // a pinned provider board URL. Canonical form is origin + '/' + slug, so
 // job URLs under a board collapse onto the board itself.
 function boardIdentity(url: unknown): {provider: string, slug: string, key: string, url: string} | null {
-  if (typeof url !== 'string' || hasControl(url) || url !== url.trim()) return null
+  if (typeof url !== 'string' || !url.isWellFormed() || hasControl(url) || url !== url.trim()) return null
   const link = identify(url)
   if (!link) return null
   const separator = link.key.indexOf(':')
@@ -121,7 +121,7 @@ function parseScalar(raw: string): {ok: boolean, value: string} {
       if (!/^\s*(?:#.*)?$/.test(trimmed.slice(index + 1))) return {ok: false, value: trimmed}
       try {
         const parsed: unknown = JSON.parse(trimmed.slice(0, index + 1))
-        if (typeof parsed === 'string') return {ok: true, value: parsed}
+        if (typeof parsed === 'string' && parsed.isWellFormed()) return {ok: true, value: parsed}
       } catch {}
       return {ok: false, value: trimmed}
     }
@@ -149,7 +149,7 @@ function parseFieldLine(line: string): {field: string, raw: string} | null {
 // tracked_companies body. Returns insertion offset, or issue codes.
 function inspectOriginal(text: string): {issues: string[], offset: number, bodyStart: number} {
   const issues: string[] = []
-  if (text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
+  if (!text.isWellFormed() || text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
     issues.push('invalid-original')
   }
   const headerLines = [...text.matchAll(/^tracked_companies:.*$/gm)]
@@ -232,7 +232,7 @@ function validateCandidate(candidate: unknown): {issues: string[], addition: str
     issues.push('invalid-candidate')
   }
   const name = typeof candidate.name === 'string' ? candidate.name.trim() : ''
-  if (!name || name.length > 100 || hasControl(name)) issues.push('invalid-name')
+  if (!name || name.length > 100 || !name.isWellFormed() || hasControl(name)) issues.push('invalid-name')
   if (candidate.enabled !== undefined && typeof candidate.enabled !== 'boolean') {
     issues.push('invalid-enabled')
   }

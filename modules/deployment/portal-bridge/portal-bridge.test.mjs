@@ -130,6 +130,10 @@ test('C3 failed validation retains original bytes and writes nothing (table-driv
     ['invalid-name', {...candidate, name: '  '}],
     ['invalid-name', {...candidate, name: 'Luna\nLabs'}],
     ['invalid-name', {...candidate, name: 'Luna\x00Labs'}],
+    ['invalid-name', {...candidate, name: 'A\u0085B'}],
+    ['invalid-name', {...candidate, name: 'A\u2028B'}],
+    ['invalid-name', {...candidate, name: 'A\u2029B'}],
+    ['invalid-name', {...candidate, name: 'A\ud800B'}],
     ['candidate-extra-field', {...candidate, homepage: 'https://example.invalid'}],
     ['invalid-candidate', {provider: 'lever', careers_url: 'https://jobs.lever.co/luna'}],
     ['invalid-candidate', null],
@@ -270,6 +274,25 @@ test('review-4 malformed tracked_companies headers are held', () => {
       assert.ok(plan.issues.includes(code), `${badOriginal}: ${code}: got ${plan.issues}`)
     }
     assert.deepEqual(fs.writes, [], badOriginal)
+  }
+})
+
+test('unicode line breaks and non-well-formed strings are held', () => {
+  const originals = [
+    ['invalid-original', 'tracked_companies:\n  - name: Example\n    careers_url: https://example.invalid\n#\u0085tracked_companies: []\n'],
+    ['invalid-original', 'tracked_companies:\n  - name: A\u2028B\n    careers_url: https://example.invalid\n'],
+    ['invalid-original', 'tracked_companies:\n  - name: A\u2029B\n    careers_url: https://example.invalid\n'],
+    ['invalid-original', 'tracked_companies:\n  - name: A\ud800B\n    careers_url: https://example.invalid\n'],
+    ['unsupported-layout', 'tracked_companies:\n  - name: "A\\ud800B"\n    careers_url: https://example.invalid\n'],
+  ]
+  for (const [code, badOriginal] of originals) {
+    const fs = fakeFs({'portals.yml': badOriginal})
+    const plan = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+    assert.equal(plan.status, 'invalid', code)
+    assert.equal(plan.changed, false, code)
+    assert.equal(plan.after, badOriginal, code)
+    assert.ok(plan.issues.includes(code), `${code}: got ${plan.issues}`)
+    assert.deepEqual(fs.writes, [], code)
   }
 })
 

@@ -1,0 +1,170 @@
+{
+  "description": "W5-V canonical v2 manifest golden vectors. Synthetic inputs only. pdf-bytes-base64 decodes to the exact PDF bytes fed to buildManifest as pdfBytes.",
+  "vectors": [
+    {
+      "name": "ready-kit-with-form-snapshot",
+      "input": {
+        "kit": {
+          "schema-version": 2,
+          "job-id": "job-001",
+          "pdf-sha256": "3a55ed422dce51b4c546597802a677c34c85bff473c411a73d8d28561cb5c57d",
+          "facts": [
+            {
+              "id": "fact-1",
+              "text": "Shipped a Rust service in production for two years."
+            },
+            {
+              "id": "fact-2",
+              "text": "Wrote integration tests in Rust."
+            }
+          ],
+          "requirements": {
+            "status": "ready",
+            "items": [
+              {
+                "id": "req-1",
+                "source-range": {
+                  "start": 0,
+                  "end": 24
+                },
+                "text": "Experience with Rust",
+                "required": true
+              }
+            ]
+          },
+          "selection": {
+            "status": "ready",
+            "items": [
+              {
+                "requirement-id": "req-1",
+                "fact-ids": [
+                  "fact-1"
+                ],
+                "gaps": []
+              }
+            ]
+          },
+          "draft": {
+            "status": "ready",
+            "claims": [
+              {
+                "text": "Shipped a Rust service in production.",
+                "fact-ids": [
+                  "fact-1"
+                ]
+              }
+            ]
+          },
+          "answers": {
+            "status": "ready",
+            "answers": [
+              {
+                "field-id": "field-1",
+                "value": "Rust",
+                "source": "fact-1",
+                "owner-decision": "approved"
+              }
+            ]
+          }
+        },
+        "opening-id": "opening-1",
+        "opening-sha256": "5106c7c71e0662521a271988bed9c639771a974422364efac5d4c637969de9ea",
+        "selected-sources": [
+          {
+            "source-id": "source-1",
+            "sha256": "658623374c8aa04f1b02c113e4e2b59274980b5f97a98b2f2d9105316ad118de"
+          }
+        ],
+        "policy-version": "policy-2026-01",
+        "template-versions": {
+          "resume": "resume-tpl-3",
+          "letter": "letter-tpl-2"
+        },
+        "letter": [
+          {
+            "text": "Your Rust role matches my production experience.",
+            "fact-ids": [
+              "fact-1"
+            ]
+          }
+        ],
+        "form-snapshot-digest": "a31c9fdc9256c9fdf24cd8b911934e2ce5920bca85d0575b67c9dc5480854f68",
+        "pdf-bytes-base64": "JVBERi0xLjQgc3ludGhldGljIFc1LVYgZml4dHVyZQo="
+      },
+      "canonical-json": "{\"form-snapshot-digest\":\"a31c9fdc9256c9fdf24cd8b911934e2ce5920bca85d0575b67c9dc5480854f68\",\"kit\":{\"answers\":{\"answers\":[{\"field-id\":\"field-1\",\"owner-decision\":\"approved\",\"source\":\"fact-1\",\"value\":\"Rust\"}],\"status\":\"ready\"},\"draft\":{\"claims\":[{\"fact-ids\":[\"fact-1\"],\"text\":\"Shipped a Rust service in production.\"}],\"status\":\"ready\"},\"facts\":[{\"id\":\"fact-1\",\"text\":\"Shipped a Rust service in production for two years.\"},{\"id\":\"fact-2\",\"text\":\"Wrote integration tests in Rust.\"}],\"job-id\":\"job-001\",\"pdf-sha256\":\"3a55ed422dce51b4c546597802a677c34c85bff473c411a73d8d28561cb5c57d\",\"requirements\":{\"items\":[{\"id\":\"req-1\",\"required\":true,\"source-range\":{\"end\":24,\"start\":0},\"text\":\"Experience with Rust\"}],\"status\":\"ready\"},\"schema-version\":2,\"selection\":{\"items\":[{\"fact-ids\":[\"fact-1\"],\"gaps\":[],\"requirement-id\":\"req-1\"}],\"status\":\"ready\"}},\"kit-digest\":\"0f557511d3d46d124e9d44aca1ec898e9fa3229a6b576846c6a4dd489b93fbf1\",\"letter\":[{\"fact-ids\":[\"fact-1\"],\"text\":\"Your Rust role matches my production experience.\"}],\"opening-id\":\"opening-1\",\"opening-sha256\":\"5106c7c71e0662521a271988bed9c639771a974422364efac5d4c637969de9ea\",\"pdf-sha256\":\"3a55ed422dce51b4c546597802a677c34c85bff473c411a73d8d28561cb5c57d\",\"policy-version\":\"policy-2026-01\",\"schema-version\":2,\"selected-facts\":[{\"fact-id\":\"fact-1\",\"sha256\":\"5399e771b3bfc3bf9d3e72b5fbb1f9b4c7f0eea5f15e0f2659d20f30e83c0f4a\"},{\"fact-id\":\"fact-2\",\"sha256\":\"40caeb7ffaa7e74262e8bcb79db93de11bd8a617a209a01872a67af45a843e0c\"}],\"selected-sources\":[{\"sha256\":\"658623374c8aa04f1b02c113e4e2b59274980b5f97a98b2f2d9105316ad118de\",\"source-id\":\"source-1\"}],\"template-versions\":{\"letter\":\"letter-tpl-2\",\"resume\":\"resume-tpl-3\"}}",
+      "manifest-digest": "7d340f0f2d1f7a714e05800f25b8599962fda7d2ca0e60b7215c55d059e1e954",
+      "kit-digest": "0f557511d3d46d124e9d44aca1ec898e9fa3229a6b576846c6a4dd489b93fbf1"
+    },
+    {
+      "name": "held-stages-no-form-snapshot",
+      "input": {
+        "kit": {
+          "schema-version": 2,
+          "job-id": "job-002",
+          "pdf-sha256": "8317384c1edbb056f64d062338710d11e4c55d8b4b7ebf440de173a4872333ac",
+          "facts": [
+            {
+              "id": "fact-9",
+              "text": "Built a Go CLI tool."
+            }
+          ],
+          "requirements": {
+            "status": "ready",
+            "items": [
+              {
+                "id": "req-9",
+                "source-range": {
+                  "start": 5,
+                  "end": 12
+                },
+                "text": "Go tooling",
+                "required": false
+              }
+            ]
+          },
+          "selection": {
+            "status": "held",
+            "reasons": [
+              {
+                "code": "mandatory-gap",
+                "message": "No verified evidence for a mandatory clause."
+              }
+            ]
+          },
+          "draft": {
+            "status": "held",
+            "reasons": [
+              {
+                "code": "mandatory-gap",
+                "message": "Draft held pending evidence."
+              }
+            ]
+          },
+          "answers": {
+            "status": "held",
+            "reasons": [
+              {
+                "code": "mandatory-gap",
+                "message": "Answers held pending evidence."
+              }
+            ]
+          }
+        },
+        "opening-id": "opening-2",
+        "opening-sha256": "fc3555d6e09404980ffc754f4a8183c90ad85a6ce2adf03e091745876b0781e0",
+        "selected-sources": [],
+        "policy-version": "policy-2026-02",
+        "template-versions": {
+          "resume": "resume-tpl-4",
+          "letter": "letter-tpl-2"
+        },
+        "letter": [],
+        "form-snapshot-digest": null,
+        "pdf-bytes-base64": "JVBERi0xLjQgc3ludGhldGljIFc1LVYgaGVsZCBmaXh0dXJlCg=="
+      },
+      "canonical-json": "{\"form-snapshot-digest\":null,\"kit\":{\"answers\":{\"reasons\":[{\"code\":\"mandatory-gap\",\"message\":\"Answers held pending evidence.\"}],\"status\":\"held\"},\"draft\":{\"reasons\":[{\"code\":\"mandatory-gap\",\"message\":\"Draft held pending evidence.\"}],\"status\":\"held\"},\"facts\":[{\"id\":\"fact-9\",\"text\":\"Built a Go CLI tool.\"}],\"job-id\":\"job-002\",\"pdf-sha256\":\"8317384c1edbb056f64d062338710d11e4c55d8b4b7ebf440de173a4872333ac\",\"requirements\":{\"items\":[{\"id\":\"req-9\",\"required\":false,\"source-range\":{\"end\":12,\"start\":5},\"text\":\"Go tooling\"}],\"status\":\"ready\"},\"schema-version\":2,\"selection\":{\"reasons\":[{\"code\":\"mandatory-gap\",\"message\":\"No verified evidence for a mandatory clause.\"}],\"status\":\"held\"}},\"kit-digest\":\"fdb65370d1d3d59eb55438c37fa52381ef2aae6f6d09869b514f3003057d4030\",\"letter\":[],\"opening-id\":\"opening-2\",\"opening-sha256\":\"fc3555d6e09404980ffc754f4a8183c90ad85a6ce2adf03e091745876b0781e0\",\"pdf-sha256\":\"8317384c1edbb056f64d062338710d11e4c55d8b4b7ebf440de173a4872333ac\",\"policy-version\":\"policy-2026-02\",\"schema-version\":2,\"selected-facts\":[{\"fact-id\":\"fact-9\",\"sha256\":\"0030a0237749e0783bf2439df0c8d3f6861b62751cbe20b87ef119774188f957\"}],\"selected-sources\":[],\"template-versions\":{\"letter\":\"letter-tpl-2\",\"resume\":\"resume-tpl-4\"}}",
+      "manifest-digest": "b096107fabb69fb896fc4b2ea412ce99ff827fd5d997b093e43d96ffff0c9618",
+      "kit-digest": "fdb65370d1d3d59eb55438c37fa52381ef2aae6f6d09869b514f3003057d4030"
+    }
+  ]
+}

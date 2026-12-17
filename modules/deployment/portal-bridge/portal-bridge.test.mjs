@@ -332,6 +332,36 @@ test('review-6 prototype-named providers report unsupported-provider', () => {
   }
 })
 
+test('review-7 structural boundary and equivalent headers are held', () => {
+  const cases = [
+    ['tracked_companies:\n- name: Other\n careers_url: https://jobs.lever.co/other\n',
+      ['unsupported-layout']],
+    ['tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\njunk\n',
+      ['unsupported-layout']],
+    ['tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n"tracked_companies": []\n',
+      ['unsupported-layout', 'multiple-tracked-companies']],
+    ["tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n'tracked_companies': []\n",
+      ['unsupported-layout', 'multiple-tracked-companies']],
+    ['tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n\uFEFFtracked_companies: []\n',
+      ['unsupported-layout', 'multiple-tracked-companies']],
+    ['tracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n? tracked_companies\n',
+      ['unsupported-layout', 'multiple-tracked-companies']],
+    ['\uFEFFtracked_companies:\n  - name: Other\n    careers_url: https://jobs.lever.co/other\n',
+      ['unsupported-layout']],
+  ]
+  for (const [badOriginal, expected] of cases) {
+    const fs = fakeFs({'portals.yml': badOriginal})
+    const plan = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+    assert.equal(plan.status, 'invalid', badOriginal)
+    assert.equal(plan.changed, false, badOriginal)
+    assert.equal(plan.after, badOriginal, badOriginal)
+    for (const code of expected) {
+      assert.ok(plan.issues.includes(code), `${badOriginal}: ${code}: got ${plan.issues}`)
+    }
+    assert.deepEqual(fs.writes, [], badOriginal)
+  }
+})
+
 test('C3 a same-name different-board addition is held, not appended', () => {
   const plan = planAppend({original, candidate: {
     name: 'example labs', provider: 'lever', careers_url: 'https://jobs.lever.co/other',

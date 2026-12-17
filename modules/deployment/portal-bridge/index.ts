@@ -152,7 +152,7 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
   if (!text.isWellFormed() || text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
     issues.push('invalid-original')
   }
-  const headerLines = [...text.matchAll(/^tracked_companies[ \t]*:.*$/gm)]
+  const headerLines = [...text.matchAll(/^\uFEFF?(?:(?:tracked_companies|"tracked_companies"|'tracked_companies')[ \t]*:.*|\?[ \t]+(?:tracked_companies|"tracked_companies"|'tracked_companies')(?=[ \t:]|$).*)$/gm)]
   const headers = headerLines.filter(match => /^tracked_companies:(?:[ \t]+(?:#.*)?)?$/.test(match[0]))
   const malformedHeader = headerLines.length > headers.length
   if (headers.length === 0) issues.push(malformedHeader ? 'unsupported-layout' : 'missing-tracked-companies')
@@ -170,6 +170,9 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
   const offset = start + body.length
   let inEntry = false
   let unsupported = false
+  if (offset < text.length && !/^[A-Za-z_][^\s:]*:(?:[ \t].*)?$/.test(text.slice(offset).split('\n')[0])) {
+    unsupported = true
+  }
   for (const line of body.split('\n')) {
     if (!line.trim() || /^\s*#/.test(line)) continue
     const entry = parseEntryLine(line)

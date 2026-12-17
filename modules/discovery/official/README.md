@@ -27,9 +27,10 @@ A discriminated union on `status`:
    adapter); anything else is `invalid-official-url` and transport is not
    called.
 2. The listing must carry non-empty `company` (or `employer`), `title` and a
-   public HTTPS `url` (or `canonicalUrl`); otherwise `invalid-listing`. Blank
-   or non-string fields fall through to their alternatives, and conflicting
-   listing `company`/`employer` hints are `invalid-listing`.
+   public HTTPS `url` (or `canonicalUrl`/`canonical_url`); otherwise
+   `invalid-listing`. Blank or non-string fields fall through to their
+   alternatives, and conflicting listing `company`/`employer` hints are
+   `invalid-listing`.
 3. When the lead names a company (`company`/`employer`), it must match the
    listing company after case/whitespace normalization, else
    `employer-mismatch` - including for closed listings. Conflicting lead
@@ -77,9 +78,9 @@ and `postingIdOf`):
   rules. Reserved path slugs (`embed`, `jobs`, `boards`, `identify`) are
   never treated as board names; Greenhouse embed URLs derive the board from
   the validated `for` parameter so they collapse with the direct board URL.
-- other hosts with a posting ID in the path (`/jobs/<id>`, numeric or UUID
-  last segment) or query (`gh_jid`, `job_id`, `posting_id`, ...):
-  `posting:<host>:<posting-id>`. Greenhouse embed URLs
+- other hosts with a numeric or UUID posting ID in the path (`/jobs/<id>`)
+  or a numeric/UUID last segment, or one in the query (`gh_jid`, `job_id`,
+  `posting_id`, ...): `posting:<host>:<posting-id>`. Greenhouse embed URLs
   (`/embed/job_app?...&for=<board>&token=<id>`) yield the `token` as the
   posting ID, not `job_app`.
 - otherwise: `url:<sha256(canonical-url)>`, derived from this module's

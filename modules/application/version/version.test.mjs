@@ -187,6 +187,32 @@ test('C4: a missing form snapshot is recorded explicitly as null (document revie
   assert.ok('form-snapshot-digest' in manifest)
 })
 
+test('C4: manifest-shaped input must carry every required manifest field', () => {
+  const manifest = buildManifest(baseInput())
+  for (const key of ['selected-facts', 'kit-digest', 'pdf-sha256', 'selected-sources', 'letter', 'form-snapshot-digest']) {
+    const incomplete = JSON.parse(JSON.stringify(manifest))
+    delete incomplete[key]
+    assert.equal(codeOf(() => parseManifest(incomplete)), 'invalid-record', key)
+    assert.equal(codeOf(() => manifestDigest(incomplete)), 'invalid-record', key)
+  }
+  const undefinedField = buildManifest(baseInput())
+  undefinedField['form-snapshot-digest'] = undefined
+  assert.equal(codeOf(() => parseManifest(undefinedField)), 'invalid-record')
+})
+
+test('C4: supplied PDF bytes are hashed without being traversed or copied as a record', () => {
+  const input = baseInput()
+  const bytes = new Uint8Array(pdfBytes)
+  Object.defineProperty(bytes, 'probe', {
+    enumerable: true,
+    get() { throw new Error('PDF bytes must not be traversed') },
+  })
+  input.pdfBytes = bytes
+  const manifest = buildManifest(input)
+  assert.equal(manifest['pdf-sha256'], sha(pdfBytes))
+  assert.equal(digestKit(input), manifestDigest(manifest))
+})
+
 test('C4: parseManifest rejects a tampered manifest whose bindings do not recompute', () => {
   const manifest = buildManifest(baseInput())
   const tamperedDigest = JSON.parse(JSON.stringify(manifest)); tamperedDigest['kit-digest'] = sha('tampered')

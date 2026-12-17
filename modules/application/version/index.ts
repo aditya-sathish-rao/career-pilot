@@ -90,7 +90,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function checkKeys(record: Record<string, unknown>, required: string[], allowed: string[] = required): void {
   for (const key of required) {
-    if (!(key in record)) fail('invalid-record', `missing field ${key}`)
+    if (!(key in record) || record[key] === undefined) fail('invalid-record', `missing field ${key}`)
   }
   for (const key of Object.keys(record)) {
     if (!allowed.includes(key)) fail('extra-field', key)
@@ -112,6 +112,7 @@ function hex64(value: unknown): string {
 const VOLATILE_KEYS = new Set(['display-timestamp', 'created-at', 'updated-at', 'timestamp', 'at'])
 
 function stripVolatile(value: unknown): unknown {
+  if (ArrayBuffer.isView(value)) return value
   if (Array.isArray(value)) return value.map(stripVolatile)
   if (isRecord(value)) {
     const out: Record<string, unknown> = {}
@@ -190,10 +191,10 @@ function deriveSelectedFacts(kit: Kit): SelectedFact[] {
   }))
 }
 
-// Fields a builder input may carry. The derived manifest fields
-// (selected-facts, kit-digest, pdf-sha256) are accepted on input only so a
-// built manifest can be replayed through buildManifest; they are checked
-// against the kit and rejected when they disagree (see parseManifest).
+// Fields a builder input may carry. Manifest-shaped input must carry every
+// MANIFEST_KEYS field (plus optional pdfBytes); the derived fields
+// (selected-facts, kit-digest, pdf-sha256) are then checked against the kit
+// and rejected when they disagree.
 const INPUT_KEYS = [
   'kit', 'opening-id', 'opening-sha256', 'selected-sources', 'policy-version',
   'template-versions', 'letter', 'form-snapshot-digest', 'pdfBytes',
@@ -208,15 +209,13 @@ export function buildManifest(input: unknown): Manifest {
   if (!isRecord(input)) fail('invalid-record', 'manifest input must be an object')
   const pdfBytes = input.pdfBytes
   const stripped = stripVolatile(input) as Record<string, unknown>
-  const isManifest = 'schema-version' in stripped || 'kit-digest' in stripped || 'selected-facts' in stripped
+  const isManifest = 'schema-version' in stripped || 'kit-digest' in stripped || 'selected-facts' in stripped || 'pdf-sha256' in stripped
   if (isManifest) {
-    checkKeys(stripped, MANIFEST_KEYS.filter(key => key !== 'selected-facts' && key !== 'kit-digest' && key !== 'pdf-sha256'), [...MANIFEST_KEYS, 'pdfBytes'])
-    if ('schema-version' in stripped) {
-      if (typeof stripped['schema-version'] !== 'number' || !Number.isSafeInteger(stripped['schema-version'])) {
-        fail('invalid-record', 'schema-version must be a safe integer')
-      }
-      if (stripped['schema-version'] !== 2) fail('unknown-schema-version', String(stripped['schema-version']))
+    checkKeys(stripped, MANIFEST_KEYS, [...MANIFEST_KEYS, 'pdfBytes'])
+    if (typeof stripped['schema-version'] !== 'number' || !Number.isSafeInteger(stripped['schema-version'])) {
+      fail('invalid-record', 'schema-version must be a safe integer')
     }
+    if (stripped['schema-version'] !== 2) fail('unknown-schema-version', String(stripped['schema-version']))
   } else {
     checkKeys(stripped, ['kit', 'opening-id', 'opening-sha256', 'policy-version', 'template-versions'], INPUT_KEYS)
   }
@@ -243,16 +242,16 @@ export function buildManifest(input: unknown): Manifest {
     'pdf-sha256': kit['pdf-sha256'],
   }
 
-  // Replay of a built manifest: any derived binding carried on the input
-  // must recompute exactly, or the input is a tampered manifest.
+  // Replay of a built manifest: every derived binding must recompute exactly,
+  // or the input is a tampered manifest.
   if (isManifest) {
-    if ('selected-facts' in stripped && canonicalJson(parseSelectedFacts(stripped['selected-facts'])) !== canonicalJson(manifest['selected-facts'])) {
+    if (canonicalJson(parseSelectedFacts(stripped['selected-facts'])) !== canonicalJson(manifest['selected-facts'])) {
       fail('manifest-mismatch', 'selected-facts do not recompute from the kit')
     }
-    if ('kit-digest' in stripped && stripped['kit-digest'] !== manifest['kit-digest']) {
+    if (stripped['kit-digest'] !== manifest['kit-digest']) {
       fail('manifest-mismatch', 'kit-digest does not recompute from the kit')
     }
-    if ('pdf-sha256' in stripped && stripped['pdf-sha256'] !== manifest['pdf-sha256']) {
+    if (stripped['pdf-sha256'] !== manifest['pdf-sha256']) {
       fail('manifest-mismatch', 'pdf-sha256 does not match the kit')
     }
   }

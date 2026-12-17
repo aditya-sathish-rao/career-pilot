@@ -342,3 +342,61 @@ test('boundary: malformed openings and decisions are held/dropped with codes, ne
   assert.throws(() => buildSession(null, {clock}), /invalid-session-input/)
   assert.throws(() => buildSession({mappings: readyMappings(), reconciled: {decisions: []}, boards: null}, {clock}), /invalid-session-input/)
 })
+
+test('reconcileReadOnly normalizes legacy desktop ledger outcomes so decided openings never route fresh', () => {
+  const opening = id => ({provider: 'greenhouse', 'employer-board': 'gh-example', 'posting-id': id})
+  const row = (id, to, over = {}) => ({
+    'event-id': `evt-${id}`, 'opening-key': opening(id), digest,
+    from: 'found', to, actor: 'runner', at: '2026-01-01T00:00:00.000Z', reason: 'done',
+    manifest: {digest}, 'attempt-status': 'resolved', ...over,
+  })
+  const ledger = [
+    row('confirmed:1', 'confirmed'),
+    row('submitted:1', 'submitted'),
+    row('dismissed:1', 'dismissed'),
+    row('abandoned:1', 'abandoned'),
+    row('status:1', undefined, {to: undefined, status: 'confirmed'}),
+    row('legacy:1', 'confirmed', {from: undefined, 'attempt-status': undefined}),
+    row('stuck:1', 'pending-owner', {'attempt-status': 'unresolved'}),
+  ]
+  const reconciled = reconcileReadOnly(ledger, [])
+  assert.deepEqual(reconciled['decision-holds'], [])
+  assert.deepEqual(reconciled.unresolved.map(u => u['posting-id']), ['stuck:1'])
+  const ids = ['confirmed:1', 'submitted:1', 'dismissed:1', 'abandoned:1', 'status:1', 'legacy:1', 'stuck:1', 'fresh:1']
+  const session = buildSession({
+    mappings: readyMappings(), reconciled,
+    boards: boardsResult(ids.map(id => job(id))),
+  }, {clock})
+  assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
+  assert.deepEqual(session.skipped.map(s => [s.job.id, s.code]), [
+    ['confirmed:1', 'confirmed'],
+    ['submitted:1', 'confirmed'],
+    ['dismissed:1', 'excluded'],
+    ['abandoned:1', 'excluded'],
+    ['status:1', 'confirmed'],
+    ['legacy:1', 'confirmed'],
+    ['stuck:1', 'unresolved'],
+  ])
+})
+
+test('boundary: undocumented opening-key and job-id aliases are rejected', () => {
+  const base = decision('alias:1')
+  const session = buildSession({
+    mappings: readyMappings(),
+    reconciled: {
+      decisions: [
+        {...base, 'event-id': 'evt-a', 'opening-key': {provider: 'greenhouse', 'source-board': 'gh-example', 'posting-id': 'alias:1'}},
+        {...base, 'event-id': 'evt-b', 'opening-key': {provider: 'greenhouse', 'employer-board': 'gh-example', postingId: 'alias:1'}},
+        {...base, 'event-id': 'evt-c', 'opening-key': {provider: 'greenhouse', board: 'gh-example', 'posting-id': 'alias:1'}},
+      ],
+    },
+    boards: boardsResult([
+      {...job('x'), id: undefined, 'posting-id': 'jobalias:1'},
+      job('fresh:1'),
+    ]),
+  }, {clock})
+  assert.deepEqual(session['decision-holds'].map(h => h.code), ['invalid-decision', 'invalid-decision', 'invalid-decision'])
+  assert.deepEqual(session['dropped-openings'].map(d => d.code), ['invalid-opening'])
+  assert.deepEqual(session['successful-results'].map(j => j.id), ['fresh:1'])
+  assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
+})

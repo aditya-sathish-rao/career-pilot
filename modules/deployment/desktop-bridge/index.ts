@@ -83,6 +83,11 @@ const DIGEST_RE = /^[0-9a-f]{64}$/
 const CONTROL_RE = /[\u0000-\u001f\u007f]/
 const CONFIRMED = new Set(['applied', 'submitted', 'confirmed'])
 const EXCLUDED_DECISION = new Set(['dismissed', 'rejected', 'skipped', 'abandoned'])
+
+function canonicalOutcome(outcome: string): string {
+  return outcome === 'submitted' || outcome === 'confirmed' ? 'applied'
+    : outcome === 'dismissed' || outcome === 'abandoned' ? 'skipped' : outcome
+}
 const AWAITING_OWNER = new Set(['approved', 'pending-owner'])
 
 function codedError(code: string): Error {
@@ -100,8 +105,8 @@ function validId(value: unknown): value is string {
 function parseOpeningKey(input: unknown): OpeningKey | null {
   if (!isRecord(input)) return null
   const provider = input['provider']
-  const board = input['employer-board'] ?? input['source-board'] ?? input['board']
-  const posting = input['posting-id'] ?? input['postingId']
+  const board = input['employer-board']
+  const posting = input['posting-id']
   if (!validId(provider) || !validId(board) || !validId(posting)) return null
   return {provider, 'employer-board': board, 'posting-id': posting}
 }
@@ -119,16 +124,15 @@ function parseDecision(input: unknown): DecisionRecord | null {
   // Desktop ledger decisions name the outcome in `to`; some carry `status`.
   const to = input['to'] ?? input['status']
   if (typeof to !== 'string') return null
-  const toNorm = to === 'submitted' || to === 'confirmed' ? 'applied'
-    : to === 'dismissed' || to === 'abandoned' ? 'skipped' : to
-  if (!STATES.has(toNorm)) return null
+  if (!STATES.has(canonicalOutcome(to))) return null
   const from = input['from'] ?? null
   if (from !== null && (typeof from !== 'string' || !STATES.has(from))) return null
   const actor = input['actor']
   if (actor !== 'runner' && actor !== 'owner') return null
   const at = input['at']
-  if (typeof at !== 'string' || !at || Number.isNaN(Date.parse(at))) return null
-  if (typeof input['reason'] !== 'string') return null
+  if (typeof at !== 'string' || !at || at.length > 64 || CONTROL_RE.test(at) || Number.isNaN(Date.parse(at))) return null
+  const reason = input['reason']
+  if (typeof reason !== 'string' || reason.length > 2000 || reason.includes('\u0000')) return null
   const attempt = input['attempt-status']
   if (attempt !== undefined && attempt !== 'resolved' && attempt !== 'unresolved') return null
   const decision: DecisionRecord = {
@@ -141,7 +145,7 @@ function parseDecision(input: unknown): DecisionRecord | null {
     to: to as string,
     actor,
     at,
-    reason: input['reason'] as string,
+    reason,
   }
   if (attempt !== undefined) decision['attempt-status'] = attempt
   return decision
@@ -248,10 +252,31 @@ function unresolvedFrom(decisions: DecisionRecord[], holds: ReconciledState['hol
   return out
 }
 
+function toPlanLedgerEntry(input: unknown): unknown {
+  const decision = parseDecision(input)
+  if (!decision || !isRecord(input)) return input
+  const entry: RawRecord = {
+    'event-id': decision['event-id'],
+    'opening-key': decision['opening-key'],
+    digest: decision.digest,
+    from: decision.from,
+    to: canonicalOutcome(decision.to),
+    actor: decision.actor,
+    at: decision.at,
+    reason: decision.reason,
+    manifest: input['manifest'] ?? null,
+    'attempt-status': decision['attempt-status'] ?? 'resolved',
+  }
+  if (input['alias-of'] !== undefined) entry['alias-of'] = input['alias-of']
+  if (input['alias-evidence'] !== undefined) entry['alias-evidence'] = input['alias-evidence']
+  return entry
+}
+
 // Read-only reconciliation over W2-R planning: derives the decision list and
 // unresolved openings without writing anything anywhere.
 export function reconcileReadOnly(desktopLedger: unknown, runnerEvents: unknown): ReconciledState {
-  const plan = planMigration(desktopLedger, runnerEvents)
+  const ledger = Array.isArray(desktopLedger) ? desktopLedger.map(toPlanLedgerEntry) : desktopLedger
+  const plan = planMigration(ledger, runnerEvents)
   const runner = Array.isArray(runnerEvents) ? runnerEvents : []
   const planned: unknown[] = [...runner]
   for (const action of plan.actions) {
@@ -268,7 +293,7 @@ export function reconcileReadOnly(desktopLedger: unknown, runnerEvents: unknown)
 function parseJob(input: unknown): Job | null {
   if (!isRecord(input)) return null
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-  const id = str(input['id']) || str(input['posting-id'])
+  const id = str(input['id'])
   const company = str(input['company'])
   const title = str(input['title'])
   const url = str(input['url'])

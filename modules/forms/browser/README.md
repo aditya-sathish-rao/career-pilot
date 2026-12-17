@@ -28,8 +28,10 @@ Allowed operations only: `fill` (`{kind, field-id, value}` with a string
 value) and `upload` (`{kind, field-id, file}` where file is
 `{name, sha256}` and sha256 is 64 lowercase hex). Extra keys anywhere,
 non-string values, missing field-ids, duplicate field operations and
-duplicate expected fields are refused. `submit`, `click`, `navigate` and
-any other kind are refused as unsupported.
+duplicate expected fields are refused. Every operation's `field-id` must
+be declared in `expected-fields`; undeclared targets are refused.
+`submit`, `click`, `navigate` and any other kind are refused as
+unsupported.
 
 ## Browser port (injected)
 
@@ -39,6 +41,11 @@ fill(fieldId, value) -> void
 upload(fieldId, file) -> void
 readValue(fieldId)   -> string | null   (for uploads: attached file sha256)
 ```
+
+Snapshot `fields` must be an array of unique-id records; when present,
+`option-ids` must be a string array (absent means an empty option set).
+A snapshot that violates this shape is reported as `invalid-snapshot`
+rather than as form drift.
 
 There is deliberately no submit/navigate/click method on the port.
 

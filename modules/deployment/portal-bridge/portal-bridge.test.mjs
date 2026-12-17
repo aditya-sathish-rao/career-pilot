@@ -1,0 +1,169 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {planAppend, appendPortalFile} from './index.ts'
+
+const sha = text => createHash('sha256').update(text).digest('hex')
+
+const original = 'tracked_companies:\n' +
+  '  - name: Example Labs\n' +
+  '    careers_url: https://example.invalid\n'
+const candidate = {name: 'Luna Labs', provider: 'lever', careers_url: 'https://jobs.lever.co/luna'}
+const addition = '  - name: "Luna Labs"\n' +
+  '    provider: lever\n' +
+  '    careers_url: "https://jobs.lever.co/luna"\n' +
+  '    enabled: true\n'
+
+function fakeFs(files) {
+  const store = new Map(Object.entries(files))
+  const writes = []
+  return {
+    store, writes,
+    readFile: path => {
+      if (!store.has(path)) throw new Error('missing')
+      return store.get(path)
+    },
+    writeFile: (path, text) => { writes.push([path, text]); store.set(path, text) },
+  }
+}
+
+test('C1 valid addition returns plan, exact after text and rollback snapshot', () => {
+  const plan = planAppend({original, candidate})
+  assert.equal(plan.status, 'added')
+  assert.equal(plan.changed, true)
+  assert.equal(plan.before, original)
+  assert.equal(plan.after, original + addition)
+  assert.equal(plan.addition, addition)
+  assert.deepEqual(plan.issues, [])
+  assert.equal(plan.snapshot.before, original)
+  assert.equal(plan.snapshot['before-sha256'], sha(original))
+  assert.equal(plan.snapshot['after-sha256'], sha(original + addition))
+})
+
+test('C1 insertion lands at end of tracked_companies, before the next top-level section', () => {
+  const withSection = original + 'exclusions:\n  - Example Labs\n'
+  const plan = planAppend({original: withSection, candidate})
+  assert.equal(plan.status, 'added')
+  assert.equal(plan.after, original + addition + 'exclusions:\n  - Example Labs\n')
+})
+
+test('C1 provider alias gh canonicalizes to greenhouse against the pinned hosts', () => {
+  const plan = planAppend({original, candidate: {
+    name: 'Sol', provider: 'gh', careers_url: 'https://boards.greenhouse.io/sol',
+  }})
+  assert.equal(plan.status, 'added')
+  assert.equal(plan.addition,
+    '  - name: "Sol"\n    provider: greenhouse\n' +
+    '    careers_url: "https://boards.greenhouse.io/sol"\n    enabled: true\n')
+})
+
+test('C2/C4 duplicate by board URL adds nothing and writes nothing; replay is a duplicate', () => {
+  const fs = fakeFs({'portals.yml': original})
+  const first = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+  assert.equal(first.status, 'added')
+  assert.deepEqual(fs.writes, [['portals.yml', original + addition]])
+
+  // Replay: same candidate (now via a job URL that canonicalizes to the board) against plan.after.
+  const dup = planAppend({original: first.after, candidate: {
+    ...candidate, careers_url: 'https://jobs.lever.co/luna/jobs/1',
+  }})
+  assert.equal(dup.status, 'duplicate')
+  assert.equal(dup.changed, false)
+  assert.equal(dup.addition, null)
+  assert.equal(dup.after, first.after)
+  assert.equal(dup.snapshot.before, first.after)
+  assert.deepEqual(dup.issues, [])
+
+  const again = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+  assert.equal(again.status, 'duplicate')
+  assert.equal(fs.writes.length, 1)
+  assert.equal(fs.store.get('portals.yml'), original + addition)
+})
+
+test('C2 duplicate by provider slug against a quoted existing entry', () => {
+  const existing = 'tracked_companies:\n' +
+    '  - name: "Luna Labs"\n    provider: lever\n' +
+    '    careers_url: "https://jobs.lever.co/luna"\n    enabled: true\n'
+  const plan = planAppend({original: existing, candidate})
+  assert.equal(plan.status, 'duplicate')
+  assert.equal(plan.after, existing)
+})
+
+test('C3 failed validation retains original bytes and writes nothing (table-driven)', () => {
+  const cases = [
+    ['unsupported-provider', {...candidate, provider: 'custom'}],
+    ['invalid-careers-url', {...candidate, careers_url: 'http://jobs.lever.co/luna'}],
+    ['invalid-careers-url', {...candidate, careers_url: 'https://user:pw@jobs.lever.co/luna'}],
+    ['invalid-careers-url', {...candidate, careers_url: 'not a url'}],
+    ['provider-url-mismatch', {...candidate, careers_url: 'https://jobs.ashbyhq.com/luna'}],
+    ['invalid-name', {...candidate, name: '  '}],
+    ['invalid-name', {...candidate, name: 'Luna\nLabs'}],
+    ['invalid-name', {...candidate, name: 'Luna\x00Labs'}],
+    ['candidate-extra-field', {...candidate, homepage: 'https://example.invalid'}],
+    ['invalid-candidate', {provider: 'lever', careers_url: 'https://jobs.lever.co/luna'}],
+    ['invalid-candidate', null],
+    ['invalid-candidate', 'Luna Labs'],
+    ['invalid-enabled', {...candidate, enabled: 'yes'}],
+  ]
+  for (const [code, bad] of cases) {
+    const fs = fakeFs({'portals.yml': original})
+    const plan = appendPortalFile({path: 'portals.yml', candidate: bad, ...fs})
+    assert.equal(plan.status, 'invalid', code)
+    assert.equal(plan.changed, false, code)
+    assert.ok(plan.issues.includes(code), `${code}: got ${plan.issues}`)
+    assert.equal(plan.after, original, code)
+    assert.equal(plan.snapshot.before, original, code)
+    assert.deepEqual(fs.writes, [], code)
+    assert.equal(fs.store.get('portals.yml'), original, code)
+  }
+})
+
+test('C3 malformed originals are invalid and retained byte-for-byte', () => {
+  const cases = [
+    ['invalid-original', original.replaceAll('\n', '\r\n')],
+    ['missing-tracked-companies', 'exclusions:\n  - Example Labs\n'],
+    ['multiple-tracked-companies', original + 'tracked_companies:\n'],
+    ['unsupported-layout', 'tracked_companies:\n    - name: Example\n'],
+    ['unsupported-layout', 'tracked_companies:\n  - name: Example Labs\n\tcareers_url: https://example.invalid\n'],
+    ['invalid-original', 'tracked_companies:\n  - name: Example Labs'],
+  ]
+  for (const [code, badOriginal] of cases) {
+    const plan = planAppend({original: badOriginal, candidate})
+    assert.equal(plan.status, 'invalid', code)
+    assert.equal(plan.changed, false, code)
+    assert.equal(plan.after, badOriginal, code)
+    assert.ok(plan.issues.includes(code), `${code}: got ${plan.issues}`)
+  }
+})
+
+test('C3 a same-name different-board addition is held, not appended', () => {
+  const plan = planAppend({original, candidate: {
+    name: 'example labs', provider: 'lever', careers_url: 'https://jobs.lever.co/other',
+  }})
+  assert.equal(plan.status, 'invalid')
+  assert.ok(plan.issues.includes('duplicate-name'))
+  assert.equal(plan.after, original)
+})
+
+test('C4 deterministic: identical inputs give identical plans; enabled:false renders literally', () => {
+  const input = {original, candidate: {...candidate, enabled: false}}
+  const a = planAppend(input)
+  const b = planAppend(input)
+  assert.deepEqual(a, b)
+  assert.equal(a.status, 'added')
+  assert.ok(a.addition.endsWith('    enabled: false\n'))
+})
+
+test('C3 file helper performs exactly one write with the planned bytes on success', () => {
+  const fs = fakeFs({'portals.yml': original})
+  const plan = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+  assert.equal(plan.status, 'added')
+  assert.deepEqual(fs.writes, [['portals.yml', plan.after]])
+  assert.equal(fs.store.get('portals.yml'), plan.after)
+})
+
+test('malformed top-level arguments throw a coded error', () => {
+  assert.throws(() => planAppend(null), error => error.code === 'invalid-options')
+  assert.throws(() => planAppend({original: 42, candidate}), error => error.code === 'invalid-options')
+  assert.throws(() => appendPortalFile({path: 'portals.yml', candidate}), error => error.code === 'invalid-options')
+})

@@ -1,0 +1,286 @@
+// planAppend: validate a candidate portal addition against the pinned
+// portals.yml format and return a plan plus a rollback snapshot.
+//
+// Pinned format (mirrors modules/deployment/discovery/portals.ts, the
+// existing writer): exactly one `tracked_companies:` header, simple
+// two-space block lists (`  - name: ...` entries with `    key: value`
+// continuations), LF line endings, and additions rendered as
+// name/provider/careers_url/enabled blocks. Anything else is held for
+// manual review rather than rewritten.
+//
+// Boundary discipline: candidate additions and the existing file are
+// untrusted data. They are validated here, at the boundary; a failed
+// validation returns an `invalid` plan whose `after` is byte-identical
+// to the original, and the filesystem helper writes nothing. A duplicate
+// addition returns a `duplicate` plan and likewise writes nothing, so
+// replaying the same append converges to the same end state
+// (idempotent). This module never touches the network or live config:
+// the only filesystem access is the injected readFile/writeFile pair.
+
+import {createHash} from 'node:crypto'
+
+export type PortalAddition = {
+  name: string
+  provider: string
+  careers_url: string
+  enabled?: boolean
+}
+
+export type AppendPlan = {
+  status: 'added' | 'duplicate' | 'invalid'
+  changed: boolean
+  before: string
+  after: string
+  addition: string | null
+  issues: string[]
+  snapshot: {
+    before: string
+    'before-sha256': string
+    'after-sha256': string
+  }
+}
+
+export type FileSystem = {
+  readFile: (path: string) => string
+  writeFile: (path: string, text: string) => void
+}
+
+type Dict = Record<string, unknown>
+
+const PROVIDER_HOSTS: Record<string, string[]> = {
+  greenhouse: ['greenhouse.io', 'boards.greenhouse.io', 'job-boards.greenhouse.io'],
+  gh: ['greenhouse.io', 'boards.greenhouse.io', 'job-boards.greenhouse.io'],
+  lever: ['lever.co', 'jobs.lever.co'],
+  ashby: ['ashbyhq.com', 'jobs.ashbyhq.com'],
+}
+const CANONICAL_PROVIDER: Record<string, string> = {
+  gh: 'greenhouse',
+  greenhouse: 'greenhouse',
+  lever: 'lever',
+  ashby: 'ashby',
+}
+const CANDIDATE_FIELDS = new Set(['name', 'provider', 'careers_url', 'enabled'])
+const SLUG = /^[a-z0-9][a-z0-9_-]{0,99}$/i
+
+function isRecord(value: unknown): value is Dict {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function codedError(code: string): Error {
+  const error = new Error(code) as Error & {code: string}
+  error.code = code
+  return error
+}
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+const normalizeName = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ')
+const hasControl = (value: string) => /[\x00-\x1f\x7f]/.test(value)
+
+// Canonical board identity for a careers URL, or null when the URL is not
+// a pinned provider board URL. Canonical form is origin + '/' + slug, so
+// job URLs under a board collapse onto the board itself.
+function boardIdentity(url: unknown): {provider: string, slug: string, key: string, url: string} | null {
+  if (typeof url !== 'string' || hasControl(url) || url !== url.trim()) return null
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return null
+  const slug = parsed.pathname.split('/').filter(Boolean)[0] ?? ''
+  if (!SLUG.test(slug)) return null
+  for (const [alias, hosts] of Object.entries(PROVIDER_HOSTS)) {
+    if (hosts.includes(parsed.hostname)) {
+      const provider = CANONICAL_PROVIDER[alias]
+      const canonical = parsed.origin + '/' + slug
+      return {provider, slug: slug.toLowerCase(), key: provider + ':' + slug.toLowerCase(), url: canonical}
+    }
+  }
+  return null
+}
+
+// Validate the original file against the pinned format and locate the
+// tracked_companies body. Returns insertion offset, or issue codes.
+function inspectOriginal(text: string): {issues: string[], offset: number} {
+  const issues: string[] = []
+  if (text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
+    issues.push('invalid-original')
+  }
+  const headers = [...text.matchAll(/^tracked_companies:[ \t]*(?:#.*)?$/gm)]
+  if (headers.length === 0) issues.push('missing-tracked-companies')
+  if (headers.length > 1) issues.push('multiple-tracked-companies')
+  if (issues.length) return {issues, offset: -1}
+
+  const header = headers[0]
+  const start = header.index + header[0].length + 1 // step over the newline
+  if (start > text.length || (start !== text.length && text[start - 1] !== '\n')) {
+    return {issues: ['invalid-original'], offset: -1}
+  }
+  const rest = text.slice(start)
+  const body = rest.split(/^(?=[^\s#])/m)[0]
+  const offset = start + body.length
+  if (body.split('\n').some(line => line.trim() && !/^\s*#|^  - |^    [A-Za-z_]/.test(line))) {
+    issues.push('unsupported-layout')
+  }
+  if (!text.slice(0, offset).endsWith('\n')) issues.push('invalid-original')
+  return {issues, offset}
+}
+
+// Parse the simple two-space entries already present, for duplicate
+// detection. Values may be plain or JSON-quoted. Unknown continuation
+// keys are ignored here: structural layout was already validated.
+function existingEntries(text: string): {name: string, key: string | null, url: string}[] {
+  const entries: {name: string, key: string | null, url: string}[] = []
+  let current: {name: string, key: string | null, url: string} | null = null
+  const valueOf = (raw: string) => {
+    const trimmed = raw.trim()
+    if (trimmed.startsWith('"')) {
+      try {
+        const parsed: unknown = JSON.parse(trimmed)
+        return typeof parsed === 'string' ? parsed : trimmed
+      } catch {
+        return trimmed
+      }
+    }
+    return trimmed
+  }
+  for (const line of text.split('\n')) {
+    const entryMatch = /^  - ([^:]+):\s?(.*)$/.exec(line)
+    if (entryMatch) {
+      current = {name: '', key: null, url: ''}
+      entries.push(current)
+      applyField(current, entryMatch[1], valueOf(entryMatch[2]))
+      continue
+    }
+    const fieldMatch = /^    ([^:\s]+):\s?(.*)$/.exec(line)
+    if (fieldMatch && current) applyField(current, fieldMatch[1], valueOf(fieldMatch[2]))
+    if (/^[^\s#]/.test(line)) current = null
+  }
+  return entries
+}
+
+function applyField(entry: {name: string, key: string | null, url: string}, field: string, value: string) {
+  if (field === 'name') entry.name = value
+  if (field === 'careers_url') {
+    entry.url = value
+    const identity = boardIdentity(value)
+    entry.key = identity ? identity.key : null
+  }
+}
+
+function validateCandidate(candidate: unknown): {issues: string[], addition: string | null, identity: ReturnType<typeof boardIdentity>, name: string} {
+  const issues: string[] = []
+  if (!isRecord(candidate)) {
+    return {issues: ['invalid-candidate'], addition: null, identity: null, name: ''}
+  }
+  if (Object.keys(candidate).some(key => !CANDIDATE_FIELDS.has(key))) {
+    issues.push('candidate-extra-field')
+  }
+  if (typeof candidate.name !== 'string' || typeof candidate.provider !== 'string' ||
+      typeof candidate.careers_url !== 'string') {
+    issues.push('invalid-candidate')
+  }
+  const name = typeof candidate.name === 'string' ? candidate.name.trim() : ''
+  if (!name || name.length > 100 || hasControl(name)) issues.push('invalid-name')
+  if (candidate.enabled !== undefined && typeof candidate.enabled !== 'boolean') {
+    issues.push('invalid-enabled')
+  }
+  const providerAlias = typeof candidate.provider === 'string'
+    ? candidate.provider.trim().toLowerCase()
+    : ''
+  const provider = CANONICAL_PROVIDER[providerAlias]
+  if (!provider) issues.push('unsupported-provider')
+
+  const identity = boardIdentity(candidate.careers_url)
+  if (!identity) {
+    issues.push('invalid-careers-url')
+  } else if (provider && identity.provider !== provider) {
+    issues.push('provider-url-mismatch')
+  }
+  if (issues.length) return {issues, addition: null, identity, name}
+
+  const enabled = candidate.enabled ?? true
+  const addition =
+    '  - name: ' + JSON.stringify(name) + '\n' +
+    '    provider: ' + provider + '\n' +
+    '    careers_url: ' + JSON.stringify(identity!.url) + '\n' +
+    '    enabled: ' + enabled + '\n'
+  return {issues, addition, identity, name}
+}
+
+function makePlan(status: AppendPlan['status'], before: string, after: string, addition: string | null, issues: string[]): AppendPlan {
+  return {
+    status,
+    changed: status === 'added',
+    before,
+    after,
+    addition,
+    issues,
+    snapshot: {
+      before,
+      'before-sha256': sha256(before),
+      'after-sha256': sha256(after),
+    },
+  }
+}
+
+export function planAppend(options: {original: unknown, candidate: unknown}): AppendPlan {
+  if (!isRecord(options) || typeof options.original !== 'string') {
+    throw codedError('invalid-options')
+  }
+  const before = options.original
+  const inspected = inspectOriginal(before)
+  if (inspected.issues.length) {
+    return makePlan('invalid', before, before, null, inspected.issues)
+  }
+  const checked = validateCandidate(options.candidate)
+  if (checked.issues.length || !checked.addition || !checked.identity) {
+    return makePlan('invalid', before, before, null, checked.issues)
+  }
+  const entries = existingEntries(before.slice(0, inspected.offset))
+  const key = checked.identity.key
+  const url = checked.identity.url
+  const isDuplicate = entries.some(entry =>
+    entry.key === key ||
+    (entry.url !== '' && normalizeName(entry.url.replace(/\/+$/, '')) === normalizeName(url)))
+  if (isDuplicate || before.includes(checked.addition)) {
+    return makePlan('duplicate', before, before, null, [])
+  }
+  if (entries.some(entry => normalizeName(entry.name) === normalizeName(checked.name))) {
+    return makePlan('invalid', before, before, null, ['duplicate-name'])
+  }
+  const after = before.slice(0, inspected.offset) + checked.addition + before.slice(inspected.offset)
+  // Defense in depth: the planned file must itself satisfy the pinned format.
+  const recheck = inspectOriginal(after)
+  if (recheck.issues.length) {
+    return makePlan('invalid', before, before, null, recheck.issues)
+  }
+  return makePlan('added', before, after, checked.addition, [])
+}
+
+export function appendPortalFile(options: {
+  path: unknown
+  candidate: unknown
+  readFile: unknown
+  writeFile: unknown
+}): AppendPlan {
+  if (!isRecord(options) ||
+      typeof options.path !== 'string' || options.path === '' ||
+      typeof options.readFile !== 'function' ||
+      typeof options.writeFile !== 'function') {
+    throw codedError('invalid-options')
+  }
+  const readFile = options.readFile as FileSystem['readFile']
+  const writeFile = options.writeFile as FileSystem['writeFile']
+  const original = readFile(options.path)
+  if (typeof original !== 'string') throw codedError('invalid-options')
+  const plan = planAppend({original, candidate: options.candidate})
+  if (plan.changed) {
+    // Validation already passed on both the candidate and the planned
+    // bytes, so this single write is the only mutation; on any failure
+    // above, the original bytes in the store are untouched.
+    writeFile(options.path, plan.after)
+  }
+  return plan
+}

@@ -76,7 +76,6 @@ export type ReceiptBook = {
   markUncertain: (opening: Opening, digest: string) => Promise<Reservation>
   confirmApplied: (opening: Opening, digest: string) => Promise<Reservation>
   confirmUnused: (opening: Opening, digest: string) => Promise<Reservation>
-  releaseSlot: (opening: Opening, digest: string, confirmation?: {'confirmed-unused'?: boolean}) => Promise<Reservation>
   getReservation: (opening: Opening, digest: string) => Promise<Reservation | null>
   listReservations: () => Promise<Reservation[]>
   usedOrReserved: (localDay: string) => Promise<number>
@@ -97,8 +96,7 @@ function fail(code: string, detail?: string): never {
 
 // Stable codes: invalid-dependencies, invalid-opening, invalid-digest,
 // invalid-local-day, invalid-limit, invalid-time-zone, invalid-clock,
-// invalid-store-state, confirmation-required, invalid-transition,
-// reservation-not-found. Denial codes returned (not thrown):
+// invalid-store-state, invalid-transition, reservation-not-found. Denial codes returned (not thrown):
 // daily-limit-reached, opening-locked, opening-already-confirmed.
 
 const DIGEST_RE = /^[0-9a-f]{64}$/
@@ -248,6 +246,17 @@ function findReservation(state: ReceiptState, key: string, digest: string): Rese
   return state.reservations.find((r) => r['opening-key'] === key && r.digest === digest)
 }
 
+const defaultLocks = new WeakMap<ReceiptStore, ReceiptLock>()
+
+function defaultLockFor(store: ReceiptStore): ReceiptLock {
+  let lock = defaultLocks.get(store)
+  if (!lock) {
+    lock = createInProcessLock()
+    defaultLocks.set(store, lock)
+  }
+  return lock
+}
+
 export function createReceiptBook(deps: ReceiptDeps): ReceiptBook {
   if (!isRecord(deps) || !isRecord(deps.store) || typeof deps.store.load !== 'function' || typeof deps.store.save !== 'function') {
     fail('invalid-dependencies', 'expected {store: {load, save}, lock?, now?, timeZone?}')
@@ -257,7 +266,7 @@ export function createReceiptBook(deps: ReceiptDeps): ReceiptBook {
   }
   if (deps.now !== undefined && typeof deps.now !== 'function') fail('invalid-dependencies', 'now must be a function')
   const store = deps.store
-  const lock: ReceiptLock = deps.lock ?? createInProcessLock()
+  const lock: ReceiptLock = deps.lock ?? defaultLockFor(store)
   const timeZone = parseTimeZone(deps.timeZone)
   const now = (): Date => parseClockNow(deps.now ? deps.now() : new Date())
   const stamp = (): string => now().toISOString()
@@ -340,13 +349,6 @@ export function createReceiptBook(deps: ReceiptDeps): ReceiptBook {
     markUncertain: (opening, digest) => transition(opening, digest, 'uncertain'),
     confirmApplied: (opening, digest) => transition(opening, digest, 'confirmed'),
     confirmUnused: (opening, digest) => transition(opening, digest, 'released'),
-    async releaseSlot(opening, digest, confirmation) {
-      if (!isRecord(confirmation) && confirmation !== undefined) fail('confirmation-required', 'expected {confirmed-unused: true}')
-      if (!confirmation || confirmation['confirmed-unused'] !== true) {
-        fail('confirmation-required', 'release requires explicit confirmed-unused confirmation')
-      }
-      return transition(opening, digest, 'released')
-    },
     async getReservation(opening, digestRaw) {
       const key = openingKey(opening)
       const digest = parseDigest(digestRaw)

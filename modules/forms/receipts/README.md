@@ -23,10 +23,8 @@ same injected lock, around the whole load -> check -> save sequence.
   - `confirmApplied(opening, digest)` - `reserved|uncertain -> confirmed`
     (the owner-confirmed receipt; still charged to its day).
   - `confirmUnused(opening, digest)` - `reserved|uncertain -> released`
-    (only a confirmed unused slot is released; frees its charge).
-  - `releaseSlot(opening, digest, {'confirmed-unused': true})` - same
-    release, but throws `confirmation-required` without the explicit
-    confirmation. Plain release of an uncertain attempt is refused.
+    (the single release transition; only a confirmed unused slot is
+    released; frees its charge).
   - `getReservation(opening, digest)`, `listReservations()`,
     `usedOrReserved(localDay)`.
 - `effectiveDailyLimit(configuredLimit)` - `min(configuredLimit, 15)`.
@@ -113,11 +111,14 @@ on every mutation under the lock:
 
 ## Concurrency
 
-`deps.lock.runExclusive` (default: `createInProcessLock()`) serializes
-load -> check -> save for every mutation. Workers in one process
-share a lock instance; a multi-process integration must inject a
-cross-process lock and a store whose `load`/`save` are atomic per
-call - the critical section logic is identical.
+`deps.lock.runExclusive` (default: an in-process lock bound to the
+injected `store` instance via a module-level `WeakMap`) serializes
+load -> check -> save for every mutation. Every book and standalone
+`reserveSlot` call over the same store shares that default lock, so
+no explicit lock is needed within one process. A multi-process
+integration must inject a cross-process lock and a store whose
+`load`/`save` are atomic per call - the critical section logic is
+identical.
 
 ## Tests
 

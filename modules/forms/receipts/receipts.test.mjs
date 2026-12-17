@@ -75,6 +75,33 @@ test('standalone reserveSlot export works with injected deps', async () => {
   assert.equal(first.reservation['local-day'], DAY1)
 })
 
+test('concurrent standalone reserveSlot calls sharing deps contest the final slot', async () => {
+  const deps = {store: delayedStore(createMemoryReceiptStore())}
+  const results = await Promise.all([
+    reserveSlot(opening('job-1'), DIGEST_A, DAY1, 1, deps),
+    reserveSlot(opening('job-2'), DIGEST_B, DAY1, 1, deps),
+  ])
+  const reserved = results.filter((r) => r.status === 'reserved')
+  const denied = results.filter((r) => r.status === 'denied')
+  assert.equal(reserved.length, 1)
+  assert.equal(denied.length, 1)
+  assert.equal(denied[0].code, 'daily-limit-reached')
+  assert.equal(await createReceiptBook(deps).usedOrReserved(DAY1), 1)
+})
+
+test('books over the same store share the default lock without an explicit lock', async () => {
+  const deps = {store: delayedStore(createMemoryReceiptStore())}
+  const results = await Promise.all([
+    createReceiptBook(deps).reserveSlot(opening('job-1'), DIGEST_A, DAY1, 1),
+    createReceiptBook(deps).reserveSlot(opening('job-2'), DIGEST_B, DAY1, 1),
+  ])
+  const reserved = results.filter((r) => r.status === 'reserved')
+  const denied = results.filter((r) => r.status === 'denied')
+  assert.equal(reserved.length, 1)
+  assert.equal(denied.length, 1)
+  assert.equal(denied[0].code, 'daily-limit-reached')
+})
+
 test('cap is min(configuredLimit, 15): configured 20 allows 15, denies the 16th', async () => {
   assert.equal(effectiveDailyLimit(20), 15)
   assert.equal(effectiveDailyLimit(3), 3)
@@ -151,19 +178,9 @@ test('uncertain attempts keep their reservation and charge until reconciled', as
 test('only a confirmed unused slot is released; release frees the budget', async () => {
   const book = makeBook()
   await book.reserveSlot(opening('job-1'), DIGEST_A, DAY1, 1)
-  // Plain release without owner confirmation of "unused" is refused...
-  await assert.rejects(
-    book.releaseSlot(opening('job-1'), DIGEST_A),
-    (err) => err.code === 'confirmation-required',
-  )
   assert.equal(await book.usedOrReserved(DAY1), 1)
-  // ...including for an uncertain attempt.
   await book.markUncertain(opening('job-1'), DIGEST_A)
-  await assert.rejects(
-    book.releaseSlot(opening('job-1'), DIGEST_A, {}),
-    (err) => err.code === 'confirmation-required',
-  )
-  // Explicit confirmed-unused reconciliation releases it.
+  assert.equal(await book.usedOrReserved(DAY1), 1)
   const released = await book.confirmUnused(opening('job-1'), DIGEST_A)
   assert.equal(released.status, 'released')
   assert.equal(await book.usedOrReserved(DAY1), 0)
@@ -172,13 +189,6 @@ test('only a confirmed unused slot is released; release frees the budget', async
   // Idempotent: confirming unused again is a no-op replay.
   const again = await book.confirmUnused(opening('job-1'), DIGEST_A)
   assert.equal(again.status, 'released')
-})
-
-test('releaseSlot with explicit confirmation matches confirmUnused', async () => {
-  const book = makeBook()
-  await book.reserveSlot(opening('job-1'), DIGEST_A, DAY1, 5)
-  const released = await book.releaseSlot(opening('job-1'), DIGEST_A, {'confirmed-unused': true})
-  assert.equal(released.status, 'released')
 })
 
 test('conflicting reconciliation outcomes are refused', async () => {

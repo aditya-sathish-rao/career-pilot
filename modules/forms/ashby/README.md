@@ -15,34 +15,34 @@ Ashby call; all input is untrusted and validated at this boundary.
   assessment (`held` means a prior approval must not be reused).
 
 Either argument may be a raw page or a snapshot previously returned by
-`readAshby` (snapshots are accepted as-is and deep-cloned).
+`readAshby` (snapshots are validated and deep-cloned).
 
 ## Input page
 
-Kebab-case keys are canonical; camelCase aliases are accepted.
+Kebab-case keys are canonical.
 
 - `provider` - optional; must be `ashby` when present.
-- `posting-id` (alias `postingId`) - non-empty string, required.
+- `posting-id` - non-empty string, required.
 - `fields` - array of:
-  - `id` (aliases `field-id`, `fieldId`) - provider field ID, required.
+  - `field-id` - provider field ID, non-empty string, required.
   - `type` - one of `text`, `textarea`, `select`, `radio`, `checkbox`,
     `file`.
   - `label` - non-empty string.
   - `required` - optional boolean (declared required), default false.
-  - `options` - `[{id, label}]` with stable IDs; required (>= 1) for
-    `select` and `radio`.
-  - `condition` (aliases `visible-when`, `visibleWhen`) - optional:
-    `{field, equals}` or `{field, in: [...]}` naming the parent field
-    whose entered value makes this field visible.
-- `values` (aliases `answers`, `selections`) - optional map from
-  field ID to the entered string (option ID for option fields).
+  - `options` - `[{option-id, label}]` with stable IDs; required
+    (>= 1) for `select` and `radio`.
+  - `visible-when` - optional: `{field, equals}` or
+    `{field, in: [...]}` naming the parent field whose entered value
+    makes this field visible.
+- `answers` - optional map from field ID to the entered string (option
+  ID for option fields).
 
 ## Snapshot output
 
 ```text
 {provider: 'ashby', 'posting-id': string,
  fields: [{ 'field-id', type, label, required, 'declared-required',
-            active, 'visible-when', options: [{id, label}] }],
+            active, 'visible-when', options: [{option-id, label}] }],
  'active-field-ids': string[], 'required-field-ids': string[]}
 ```
 
@@ -70,7 +70,7 @@ replay of the same page reuses the prior approval.
 
 Thrown as `Error` with a `code` property:
 
-- `invalid-ashby-snapshot` - malformed page, field, option or values.
+- `invalid-ashby-snapshot` - malformed page, field, option or answers.
 - `duplicate-field-id`
 - `duplicate-option-id`
 - `unknown-condition-field` - condition names a nonexistent field.

@@ -8,46 +8,76 @@ function page(overrides = {}) {
     provider: 'ashby',
     'posting-id': 'posting-1',
     fields: [
-      {id: 'name', type: 'text', label: 'Full name', required: true},
+      {'field-id': 'name', type: 'text', label: 'Full name', required: true},
       {
-        id: 'work-authorization',
+        'field-id': 'work-authorization',
         type: 'select',
         label: 'Authorized to work?',
         required: true,
         options: [
-          {id: 'yes', label: 'Yes'},
-          {id: 'no', label: 'No'},
+          {'option-id': 'yes', label: 'Yes'},
+          {'option-id': 'no', label: 'No'},
         ],
       },
       {
-        id: 'visa-sponsorship',
+        'field-id': 'visa-sponsorship',
         type: 'textarea',
         label: 'Sponsorship details',
         required: true,
-        condition: {field: 'work-authorization', equals: 'no'},
+        'visible-when': {field: 'work-authorization', equals: 'no'},
       },
       {
-        id: 'prior-application',
+        'field-id': 'prior-application',
         type: 'radio',
         label: 'Applied before?',
         required: false,
         options: [
-          {id: 'yes', label: 'Yes'},
-          {id: 'no', label: 'No'},
+          {'option-id': 'yes', label: 'Yes'},
+          {'option-id': 'no', label: 'No'},
         ],
       },
       {
-        id: 'prior-detail',
+        'field-id': 'prior-detail',
         type: 'text',
         label: 'When did you apply?',
         required: true,
-        condition: {field: 'prior-application', equals: 'yes'},
+        'visible-when': {field: 'prior-application', equals: 'yes'},
       },
     ],
-    values: {'work-authorization': 'yes', 'prior-application': 'no'},
+    answers: {'work-authorization': 'yes', 'prior-application': 'no'},
     ...overrides,
   }
 }
+
+function snapshotShape(fields, overrides = {}) {
+  return {
+    provider: 'ashby',
+    'posting-id': 'p',
+    fields,
+    'active-field-ids': [],
+    ...overrides,
+  }
+}
+
+function snapshotField(overrides = {}) {
+  return {
+    'field-id': 'a',
+    type: 'text',
+    label: 'A',
+    required: false,
+    'declared-required': false,
+    active: true,
+    'visible-when': null,
+    options: [],
+    ...overrides,
+  }
+}
+
+const throwsCode = (fn, code) => assert.throws(
+  fn,
+  error => error instanceof Error && error.code === code,
+  `expected ${code}`,
+)
 
 test('C1: a conditional field is active only when its visible condition holds', () => {
   const snapshot = readAshby(page())
@@ -58,7 +88,7 @@ test('C1: a conditional field is active only when its visible condition holds', 
   assert.equal(byId['prior-detail'].active, false)
   assert.deepEqual(snapshot['active-field-ids'], ['name', 'work-authorization', 'prior-application'])
 
-  const flipped = readAshby(page({values: {'work-authorization': 'no', 'prior-application': 'yes'}}))
+  const flipped = readAshby(page({answers: {'work-authorization': 'no', 'prior-application': 'yes'}}))
   const flippedById = Object.fromEntries(flipped.fields.map(f => [f['field-id'], f]))
   assert.equal(flippedById['visa-sponsorship'].active, true)
   assert.equal(flippedById['prior-detail'].active, true)
@@ -73,15 +103,15 @@ test('C1: a conditional field is active only when its visible condition holds', 
 
 test('C1 opposite: chained condition through an inactive parent stays inactive', () => {
   const chained = page({
-    values: {'work-authorization': 'yes', 'prior-application': 'no', 'visa-sponsorship': 'stale'},
+    answers: {'work-authorization': 'yes', 'prior-application': 'no', 'visa-sponsorship': 'stale'},
   })
   // visa-sponsorship is inactive (parent != no); a field conditioned on it must not activate.
   chained.fields.push({
-    id: 'visa-followup',
+    'field-id': 'visa-followup',
     type: 'text',
     label: 'Follow-up',
     required: false,
-    condition: {field: 'visa-sponsorship', equals: 'stale'},
+    'visible-when': {field: 'visa-sponsorship', equals: 'stale'},
   })
   const snapshot = readAshby(chained)
   const followup = snapshot.fields.find(f => f['field-id'] === 'visa-followup')
@@ -95,14 +125,14 @@ test('C3: required conditional fields remain required only when visible', () => 
   assert.equal(hiddenById['visa-sponsorship']['declared-required'], true)
   assert.deepEqual(hidden['required-field-ids'], ['name', 'work-authorization'])
 
-  const visible = readAshby(page({values: {'work-authorization': 'no', 'prior-application': 'no'}}))
+  const visible = readAshby(page({answers: {'work-authorization': 'no', 'prior-application': 'no'}}))
   assert.ok(visible['required-field-ids'].includes('visa-sponsorship'))
   assert.equal(visible.fields.find(f => f['field-id'] === 'visa-sponsorship').required, true)
 })
 
 test('C2: a newly visible question forces fresh review with a stable code', () => {
   const before = page()
-  const after = page({values: {'work-authorization': 'no', 'prior-application': 'no'}})
+  const after = page({answers: {'work-authorization': 'no', 'prior-application': 'no'}})
   const assessment = assessAshbySnapshot(before, after)
   assert.equal(assessment.status, 'held')
   assert.equal(requiresFreshReview(before, after), true)
@@ -121,51 +151,62 @@ test('C2: a newly visible question forces fresh review with a stable code', () =
 
 test('C2: accepting a prior snapshot object also detects newly visible fields', () => {
   const beforeSnapshot = readAshby(page())
-  const after = page({values: {'work-authorization': 'yes', 'prior-application': 'yes'}})
+  const after = page({answers: {'work-authorization': 'yes', 'prior-application': 'yes'}})
   const assessment = assessAshbySnapshot(beforeSnapshot, after)
   assert.equal(assessment.status, 'held')
   assert.deepEqual(assessment['newly-visible-field-ids'], ['prior-detail'])
 })
 
-test('C3: malformed snapshots are rejected with stable codes', () => {
+test('snapshot replay is deterministic and keeps deep-cloned options', () => {
+  const beforeSnapshot = readAshby(page())
+  const replayed = readAshby(beforeSnapshot)
+  assert.deepEqual(replayed, beforeSnapshot)
+  replayed.fields[1].options[0].label = 'Mutated'
+  assert.equal(beforeSnapshot.fields[1].options[0].label, 'Yes')
+})
+
+test('C3: malformed pages are rejected with stable codes', () => {
   const cases = [
     [null, 'invalid-ashby-snapshot'],
     ['nope', 'invalid-ashby-snapshot'],
     [{provider: 'greenhouse', 'posting-id': 'p', fields: []}, 'invalid-ashby-snapshot'],
     [{provider: 'ashby', fields: []}, 'invalid-ashby-snapshot'],
     [page({fields: 'nope'}), 'invalid-ashby-snapshot'],
-    [page({fields: [{id: 'a', type: 'text', label: 'A'}, {id: 'a', type: 'text', label: 'B'}]}), 'duplicate-field-id'],
-    [page({values: []}), 'invalid-ashby-snapshot'],
-    [page({values: {ghost: 'x'}}), 'invalid-ashby-snapshot'],
+    [page({fields: [
+      {'field-id': 'a', type: 'text', label: 'A'},
+      {'field-id': 'a', type: 'text', label: 'B'},
+    ]}), 'duplicate-field-id'],
+    [page({answers: []}), 'invalid-ashby-snapshot'],
+    [page({answers: {ghost: 'x'}}), 'invalid-ashby-snapshot'],
     [
-      page({fields: [{id: 'a', type: 'text', label: 'A', condition: {field: 'ghost', equals: 'x'}}]}),
+      page({fields: [{'field-id': 'a', type: 'text', label: 'A', 'visible-when': {field: 'ghost', equals: 'x'}}]}),
       'unknown-condition-field',
     ],
     [
-      page({fields: [{id: 'a', type: 'text', label: 'A', condition: {field: 'a', equals: 'x'}}], values: {}}),
+      page({fields: [{'field-id': 'a', type: 'text', label: 'A', 'visible-when': {field: 'a', equals: 'x'}}], answers: {}}),
       'invalid-condition',
     ],
     [
       page({
         fields: [
-          {id: 'a', type: 'text', label: 'A', condition: {field: 'b', equals: 'x'}},
-          {id: 'b', type: 'text', label: 'B', condition: {field: 'a', equals: 'x'}},
+          {'field-id': 'a', type: 'text', label: 'A', 'visible-when': {field: 'b', equals: 'x'}},
+          {'field-id': 'b', type: 'text', label: 'B', 'visible-when': {field: 'a', equals: 'x'}},
         ],
-        values: {a: 'x', b: 'x'},
+        answers: {a: 'x', b: 'x'},
       }),
       'invalid-condition',
     ],
-    [page({fields: [{id: 'a', type: 'select', label: 'A'}]}), 'invalid-ashby-snapshot'],
+    [page({fields: [{'field-id': 'a', type: 'select', label: 'A'}]}), 'invalid-ashby-snapshot'],
     [
       page({
         fields: [
           {
-            id: 'a',
+            'field-id': 'a',
             type: 'select',
             label: 'A',
             options: [
-              {id: 'x', label: 'X'},
-              {id: 'x', label: 'X again'},
+              {'option-id': 'x', label: 'X'},
+              {'option-id': 'x', label: 'X again'},
             ],
           },
         ],
@@ -175,50 +216,120 @@ test('C3: malformed snapshots are rejected with stable codes', () => {
     [
       page({
         fields: [
-          {id: 'p', type: 'select', label: 'P', options: [{id: 'yes', label: 'Yes'}]},
-          {id: 'c', type: 'text', label: 'C', condition: {field: 'p', equals: 'maybe'}},
+          {'field-id': 'p', type: 'select', label: 'P', options: [{'option-id': 'yes', label: 'Yes'}]},
+          {'field-id': 'c', type: 'text', label: 'C', 'visible-when': {field: 'p', equals: 'maybe'}},
         ],
-        values: {p: 'yes'},
+        answers: {p: 'yes'},
       }),
       'invalid-condition',
     ],
-    [page({fields: [{id: 'a', type: 'widget', label: 'A'}]}), 'invalid-ashby-snapshot'],
+    [page({fields: [{'field-id': 'a', type: 'widget', label: 'A'}]}), 'invalid-ashby-snapshot'],
   ]
   for (const [input, code] of cases) {
-    assert.throws(
-      () => readAshby(input),
-      error => error instanceof Error && error.code === code,
-      `expected ${code}`,
-    )
+    throwsCode(() => readAshby(input), code)
   }
 })
 
-test('C4: deterministic replay - same synthetic page yields identical snapshots', () => {
-  const input = page({values: {'work-authorization': 'no', 'prior-application': 'yes'}})
-  const first = readAshby(input)
-  const second = readAshby(structuredClone(input))
-  assert.deepEqual(first, second)
-  // Input is not mutated.
-  assert.deepEqual(input, page({values: {'work-authorization': 'no', 'prior-application': 'yes'}}))
+test('malformed snapshot-shaped input is rejected with stable codes', () => {
+  const cases = [
+    [snapshotShape([snapshotField()], {'active-field-ids': 'nope'}), 'invalid-ashby-snapshot'],
+    [snapshotShape([snapshotField({options: [null]})]), 'invalid-ashby-snapshot'],
+    [snapshotShape([snapshotField({options: 'nope'})]), 'invalid-ashby-snapshot'],
+    [snapshotShape([snapshotField(), snapshotField()]), 'duplicate-field-id'],
+    [snapshotShape([snapshotField({required: 'yes'})]), 'invalid-ashby-snapshot'],
+    [snapshotShape([snapshotField({'declared-required': 'yes'})]), 'invalid-ashby-snapshot'],
+    [snapshotShape([snapshotField({active: 'yes'})]), 'invalid-ashby-snapshot'],
+    [snapshotShape([(() => {
+      const withoutActive = snapshotField()
+      delete withoutActive.active
+      return withoutActive
+    })()]), 'invalid-ashby-snapshot'],
+    [snapshotShape([(() => {
+      const withoutCondition = snapshotField()
+      delete withoutCondition['visible-when']
+      return withoutCondition
+    })()]), 'invalid-ashby-snapshot'],
+    [snapshotShape([snapshotField({'visible-when': {field: 'ghost', equals: 'x'}})]), 'unknown-condition-field'],
+    [snapshotShape([snapshotField({'visible-when': {field: 'a', equals: 'x'}})]), 'invalid-condition'],
+    [snapshotShape([
+      snapshotField({'field-id': 'a', 'visible-when': {field: 'b', equals: 'x'}}),
+      snapshotField({'field-id': 'b', 'visible-when': {field: 'a', equals: 'x'}}),
+    ]), 'invalid-condition'],
+    [snapshotShape([snapshotField({'visible-when': {field: 'a', equals: 'x', in: ['x']}})]), 'invalid-condition'],
+    [snapshotShape([
+      snapshotField({
+        'field-id': 'p',
+        type: 'select',
+        options: [{'option-id': 'yes', label: 'Yes'}],
+      }),
+      snapshotField({'field-id': 'c', 'visible-when': {field: 'p', equals: 'maybe'}}),
+    ]), 'invalid-condition'],
+    [snapshotShape([snapshotField({
+      'field-id': 'p',
+      type: 'select',
+      options: [
+        {'option-id': 'x', label: 'X'},
+        {'option-id': 'x', label: 'X again'},
+      ],
+    })]), 'duplicate-option-id'],
+    [snapshotShape([snapshotField({
+      'field-id': 'p',
+      type: 'select',
+      options: [{label: 'Missing id'}],
+    })]), 'invalid-ashby-snapshot'],
+  ]
+  for (const [input, code] of cases) {
+    throwsCode(() => readAshby(input), code)
+  }
 })
 
-test('condition with "in" list and camelCase aliases normalize to the same snapshot shape', () => {
+test('snapshot effective required is active and declared-required', () => {
+  const snapshot = readAshby(snapshotShape([
+    snapshotField({
+      'field-id': 'a',
+      required: true,
+      'declared-required': true,
+      active: false,
+    }),
+  ], {'active-field-ids': ['a'], 'required-field-ids': ['a']}))
+  assert.deepEqual(snapshot['active-field-ids'], [])
+  assert.deepEqual(snapshot['required-field-ids'], [])
+  assert.equal(snapshot.fields[0].active, false)
+  assert.equal(snapshot.fields[0]['declared-required'], true)
+  assert.equal(snapshot.fields[0].required, false)
+})
+
+test('assessAshbySnapshot fails closed on malformed snapshots', () => {
+  const malformedCurrent = (() => {
+    const withoutActive = snapshotField()
+    delete withoutActive.active
+    return snapshotShape([withoutActive])
+  })()
+  throwsCode(() => assessAshbySnapshot(page(), malformedCurrent), 'invalid-ashby-snapshot')
+  throwsCode(
+    () => assessAshbySnapshot(snapshotShape([snapshotField({options: [null]})]), page()),
+    'invalid-ashby-snapshot',
+  )
+  assert.equal(requiresFreshReview(page(), page()), false)
+})
+
+test('condition with "in" list uses the canonical kebab-case input keys', () => {
   const snapshot = readAshby({
     provider: 'ashby',
-    postingId: 'posting-2',
+    'posting-id': 'posting-2',
     fields: [
       {
-        fieldId: 'kind',
+        'field-id': 'kind',
         type: 'radio',
         label: 'Kind',
         required: true,
         options: [
-          {id: 'a', label: 'A'},
-          {id: 'b', label: 'B'},
-          {id: 'c', label: 'C'},
+          {'option-id': 'a', label: 'A'},
+          {'option-id': 'b', label: 'B'},
+          {'option-id': 'c', label: 'C'},
         ],
       },
-      {fieldId: 'detail', type: 'text', label: 'Detail', condition: {field: 'kind', in: ['b', 'c']}},
+      {'field-id': 'detail', type: 'text', label: 'Detail', 'visible-when': {field: 'kind', in: ['b', 'c']}},
     ],
     answers: {kind: 'c'},
   })
@@ -226,4 +337,38 @@ test('condition with "in" list and camelCase aliases normalize to the same snaps
   const detail = snapshot.fields.find(f => f['field-id'] === 'detail')
   assert.equal(detail.active, true)
   assert.deepEqual(detail['visible-when'], {field: 'kind', in: ['b', 'c']})
+})
+
+test('unrequired camelCase and underscore input aliases are not accepted', () => {
+  throwsCode(() => readAshby({
+    provider: 'ashby',
+    postingId: 'posting-2',
+    fields: [],
+  }), 'invalid-ashby-snapshot')
+  throwsCode(() => readAshby({
+    provider: 'ashby',
+    posting_id: 'posting-2',
+    fields: [],
+  }), 'invalid-ashby-snapshot')
+  throwsCode(() => readAshby(page({fields: [{fieldId: 'a', type: 'text', label: 'A'}]})), 'invalid-ashby-snapshot')
+  throwsCode(() => readAshby(page({
+    fields: [{
+      'field-id': 'kind',
+      type: 'select',
+      label: 'Kind',
+      options: [{optionId: 'a', label: 'A'}],
+    }],
+  })), 'invalid-ashby-snapshot')
+  const withoutFieldId = snapshotField()
+  delete withoutFieldId['field-id']
+  throwsCode(() => readAshby(snapshotShape([{...withoutFieldId, fieldId: 'a'}])), 'invalid-ashby-snapshot')
+})
+
+test('C4: deterministic replay - same synthetic page yields identical snapshots', () => {
+  const input = page({answers: {'work-authorization': 'no', 'prior-application': 'yes'}})
+  const first = readAshby(input)
+  const second = readAshby(structuredClone(input))
+  assert.deepEqual(first, second)
+  // Input is not mutated.
+  assert.deepEqual(input, page({answers: {'work-authorization': 'no', 'prior-application': 'yes'}}))
 })

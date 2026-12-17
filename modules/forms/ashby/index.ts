@@ -4,17 +4,18 @@
 // boundary; the returned snapshot is the trusted internal shape consumed
 // by the shared form planner (W6-C / W6-P).
 //
-// Input page (kebab-case keys; camelCase aliases accepted):
+// Input page (canonical kebab-case keys):
 //   provider (optional, must be 'ashby' when present)
-//   posting-id: string (alias postingId)
-//   fields: array of {id, type, label, required?, options?, condition?}
-//     condition: {field, equals} or {field, in: [...]} or null (alias visible-when)
-//   values: map of field-id to string (aliases answers, selections)
+//   posting-id: string
+//   fields: array of {field-id, type, label, required?, options?, visible-when?}
+//     visible-when: {field, equals} or {field, in: [...]} or null
+//   answers: map of field-id to string
 //
 // Output snapshot fields carry: field-id, type, label, required (effective:
 // active and declared-required), declared-required, active, visible-when,
-// options [{id, label}]. A field is active only when it has no condition,
-// or its parent field is itself active and the parent value matches.
+// options [{option-id, label}]. A field is active only when it has no
+// condition, or its parent field is itself active and the parent value
+// matches.
 //
 // Stable error codes (Error.code): invalid-ashby-snapshot,
 // duplicate-field-id, duplicate-option-id, unknown-condition-field,
@@ -22,7 +23,7 @@
 
 export type AshbyFieldType = 'text' | 'textarea' | 'select' | 'radio' | 'checkbox' | 'file'
 
-export type AshbyOption = {id: string, label: string}
+export type AshbyOption = {'option-id': string, label: string}
 
 export type AshbyCondition =
   | {field: string, equals: string}
@@ -75,14 +76,6 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function firstString(record: Record<string, unknown>, keys: string[]): string {
-  for (const key of keys) {
-    const value = text(record[key])
-    if (value) return value
-  }
-  return ''
-}
-
 function parseCondition(raw: unknown): AshbyCondition | null {
   if (raw === undefined || raw === null) return null
   if (!isRecord(raw)) fail('invalid-condition', 'condition must be an object')
@@ -110,83 +103,163 @@ type ParsedField = {
   options: AshbyOption[]
 }
 
-function parseField(raw: unknown): ParsedField {
-  if (!isRecord(raw)) fail('invalid-ashby-snapshot', 'field must be an object')
-  const id = firstString(raw, ['id', 'field-id', 'fieldId'])
-  if (!id) fail('invalid-ashby-snapshot', 'field id must be a non-empty string')
-  const type = text(raw.type)
+function parseFieldType(raw: unknown, id: string): AshbyFieldType {
+  const type = text(raw)
   if (!FIELD_TYPES.includes(type as AshbyFieldType)) {
     fail('invalid-ashby-snapshot', `unsupported field type for ${id}`)
   }
-  const label = text(raw.label)
+  return type as AshbyFieldType
+}
+
+function parseFieldLabel(raw: unknown, id: string): string {
+  const label = text(raw)
   if (!label) fail('invalid-ashby-snapshot', `field ${id} label must be a non-empty string`)
+  return label
+}
+
+function parseOptions(rawOptions: unknown, id: string, type: AshbyFieldType, requireArray: boolean): AshbyOption[] {
+  let rawList: unknown[]
+  if (rawOptions === undefined || rawOptions === null) {
+    if (requireArray) fail('invalid-ashby-snapshot', `field ${id} options must be an array`)
+    rawList = []
+  } else if (!Array.isArray(rawOptions)) {
+    fail('invalid-ashby-snapshot', `field ${id} options must be an array`)
+  } else {
+    rawList = rawOptions
+  }
+  const options: AshbyOption[] = []
+  const seen = new Set<string>()
+  for (const option of rawList) {
+    if (!isRecord(option)) fail('invalid-ashby-snapshot', `field ${id} option must be an object`)
+    const optionId = text(option['option-id'])
+    const optionLabel = text(option.label)
+    if (!optionId || !optionLabel) fail('invalid-ashby-snapshot', `field ${id} option needs option-id and label`)
+    if (seen.has(optionId)) fail('duplicate-option-id', optionId)
+    seen.add(optionId)
+    options.push({'option-id': optionId, label: optionLabel})
+  }
+  if (OPTION_TYPES.has(type) && options.length === 0) {
+    fail('invalid-ashby-snapshot', `field ${id} of type ${type} needs options`)
+  }
+  return options
+}
+
+function parseField(raw: unknown): ParsedField {
+  if (!isRecord(raw)) fail('invalid-ashby-snapshot', 'field must be an object')
+  const id = text(raw['field-id'])
+  if (!id) fail('invalid-ashby-snapshot', 'field-id must be a non-empty string')
+  const type = parseFieldType(raw.type, id)
+  const label = parseFieldLabel(raw.label, id)
   let declaredRequired = false
   if ('required' in raw && raw.required !== undefined) {
     if (typeof raw.required !== 'boolean') fail('invalid-ashby-snapshot', `field ${id} required must be boolean`)
     declaredRequired = raw.required
   }
-  const options: AshbyOption[] = []
-  if (raw.options !== undefined && raw.options !== null) {
-    if (!Array.isArray(raw.options)) fail('invalid-ashby-snapshot', `field ${id} options must be an array`)
-    const seenOptions = new Set<string>()
-    for (const option of raw.options) {
-      if (!isRecord(option)) fail('invalid-ashby-snapshot', `field ${id} option must be an object`)
-      const optionId = firstString(option, ['id', 'option-id', 'optionId'])
-      const optionLabel = text(option.label)
-      if (!optionId || !optionLabel) fail('invalid-ashby-snapshot', `field ${id} option needs id and label`)
-      if (seenOptions.has(optionId)) fail('duplicate-option-id', optionId)
-      seenOptions.add(optionId)
-      options.push({id: optionId, label: optionLabel})
-    }
-  }
-  if (OPTION_TYPES.has(type) && options.length === 0) {
-    fail('invalid-ashby-snapshot', `field ${id} of type ${type} needs options`)
-  }
-  const conditionRaw = raw.condition !== undefined ? raw.condition : (raw['visible-when'] !== undefined ? raw['visible-when'] : raw.visibleWhen)
+  const options = parseOptions(raw.options, id, type, false)
   return {
     'field-id': id,
-    type: type as AshbyFieldType,
+    type,
     label,
     'declared-required': declaredRequired,
-    'visible-when': parseCondition(conditionRaw),
+    'visible-when': parseCondition(raw['visible-when']),
     options,
   }
 }
 
-// A snapshot previously produced by readAshby is accepted as-is (deep cloned)
-// so assessAshbySnapshot can compare it against a fresh raw page.
+function parseSnapshotField(raw: unknown): ParsedField & {active: boolean} {
+  if (!isRecord(raw)) fail('invalid-ashby-snapshot', 'snapshot field must be an object')
+  const id = text(raw['field-id'])
+  if (!id) fail('invalid-ashby-snapshot', 'snapshot field-id must be a non-empty string')
+  const type = parseFieldType(raw.type, id)
+  const label = parseFieldLabel(raw.label, id)
+  for (const key of ['required', 'declared-required', 'active'] as const) {
+    if (typeof raw[key] !== 'boolean') {
+      fail('invalid-ashby-snapshot', `snapshot field ${id} ${key} must be boolean`)
+    }
+  }
+  if (!('visible-when' in raw) || raw['visible-when'] === undefined) {
+    fail('invalid-ashby-snapshot', `snapshot field ${id} visible-when must be present`)
+  }
+  const options = parseOptions(raw.options, id, type, true)
+  return {
+    'field-id': id,
+    type,
+    label,
+    'declared-required': raw['declared-required'] as boolean,
+    'visible-when': parseCondition(raw['visible-when']),
+    options,
+    active: raw.active as boolean,
+  }
+}
+
+function validateConditions(fields: ParsedField[]): Map<string, ParsedField> {
+  const byId = new Map<string, ParsedField>()
+  for (const field of fields) {
+    if (byId.has(field['field-id'])) fail('duplicate-field-id', field['field-id'])
+    byId.set(field['field-id'], field)
+  }
+  for (const field of fields) {
+    const condition = field['visible-when']
+    if (!condition) continue
+    if (condition.field === field['field-id']) fail('invalid-condition', 'field cannot condition on itself')
+    const parent = byId.get(condition.field)
+    if (!parent) fail('unknown-condition-field', condition.field)
+    if (parent.options.length > 0) {
+      const allowed = new Set(parent.options.map(o => o['option-id']))
+      const wanted = 'equals' in condition ? [condition.equals] : condition.in
+      for (const value of wanted) {
+        if (!allowed.has(value)) fail('invalid-condition', `${value} is not an option of ${condition.field}`)
+      }
+    }
+  }
+  const state = new Map<string, boolean>()
+  const visit = (field: ParsedField): void => {
+    const done = state.get(field['field-id'])
+    if (done === true) return
+    if (done === false) fail('invalid-condition', 'condition cycle')
+    state.set(field['field-id'], false)
+    const condition = field['visible-when']
+    if (condition) visit(byId.get(condition.field) as ParsedField)
+    state.set(field['field-id'], true)
+  }
+  for (const field of fields) visit(field)
+  return byId
+}
+
+// A snapshot previously produced by readAshby is accepted so
+// assessAshbySnapshot can compare it against a fresh raw page.
 function isSnapshot(input: Record<string, unknown>): boolean {
+  if ('active-field-ids' in input || 'required-field-ids' in input) return true
   return Array.isArray(input.fields)
-    && Array.isArray(input['active-field-ids'])
-    && input.fields.length > 0
-    && input.fields.every(f => isRecord(f) && 'field-id' in f && 'visible-when' in f)
+    && input.fields.some(f => isRecord(f) && ('active' in f || 'declared-required' in f))
 }
 
 function cloneSnapshot(input: Record<string, unknown>): AshbySnapshot {
-  // Rebuild through the raw path would lose entered values, so copy the
-  // already-normalized fields verbatim after a light shape check.
-  const postingId = firstString(input, ['posting-id', 'postingId'])
+  const postingId = text(input['posting-id'])
   if (!postingId) fail('invalid-ashby-snapshot', 'posting-id must be a non-empty string')
-  const fields = (input.fields as unknown[]).map(raw => {
-    if (!isRecord(raw)) fail('invalid-ashby-snapshot', 'snapshot field must be an object')
-    return {
-      'field-id': firstString(raw, ['field-id', 'id']),
-      type: raw.type as AshbyFieldType,
-      label: text(raw.label),
-      required: raw.required === true,
-      'declared-required': raw['declared-required'] === true,
-      active: raw.active === true,
-      'visible-when': (raw['visible-when'] ?? null) as AshbyCondition | null,
-      options: Array.isArray(raw.options) ? (raw.options as AshbyOption[]).map(o => ({id: o.id, label: o.label})) : [],
-    } as AshbyField
-  })
-  if (fields.some(f => !f['field-id'] || !FIELD_TYPES.includes(f.type) || !f.label)) {
-    fail('invalid-ashby-snapshot', 'snapshot field is malformed')
+  if (!Array.isArray(input.fields)) fail('invalid-ashby-snapshot', 'fields must be an array')
+  if (!Array.isArray(input['active-field-ids'])) {
+    fail('invalid-ashby-snapshot', 'active-field-ids must be an array')
   }
+  if (!input['active-field-ids'].every(id => typeof id === 'string')) {
+    fail('invalid-ashby-snapshot', 'active-field-ids must contain strings')
+  }
+  const parsed = input.fields.map(raw => parseSnapshotField(raw))
+  validateConditions(parsed)
+  const fields: AshbyField[] = parsed.map(field => ({
+    'field-id': field['field-id'],
+    type: field.type,
+    label: field.label,
+    required: field.active && field['declared-required'],
+    'declared-required': field['declared-required'],
+    active: field.active,
+    'visible-when': field['visible-when'] ? structuredClone(field['visible-when']) : null,
+    options: field.options.map(o => ({...o})),
+  }))
   return {
     provider: 'ashby',
     'posting-id': postingId,
-    fields: structuredClone(fields),
+    fields,
     'active-field-ids': fields.filter(f => f.active).map(f => f['field-id']),
     'required-field-ids': fields.filter(f => f.required).map(f => f['field-id']),
   }
@@ -199,64 +272,37 @@ export function readAshby(input: unknown): AshbySnapshot {
   }
   if (isSnapshot(input)) return cloneSnapshot(input)
 
-  const postingId = firstString(input, ['posting-id', 'postingId', 'posting_id'])
+  const postingId = text(input['posting-id'])
   if (!postingId) fail('invalid-ashby-snapshot', 'posting-id must be a non-empty string')
   if (!Array.isArray(input.fields)) fail('invalid-ashby-snapshot', 'fields must be an array')
 
-  const parsed: ParsedField[] = []
-  const byId = new Map<string, ParsedField>()
-  for (const raw of input.fields) {
-    const field = parseField(raw)
-    if (byId.has(field['field-id'])) fail('duplicate-field-id', field['field-id'])
-    byId.set(field['field-id'], field)
-    parsed.push(field)
-  }
+  const parsed = input.fields.map(raw => parseField(raw))
+  const byId = validateConditions(parsed)
 
-  // Validate conditions after all fields are known (parent may follow child).
-  for (const field of parsed) {
-    const condition = field['visible-when']
-    if (!condition) continue
-    if (condition.field === field['field-id']) fail('invalid-condition', 'field cannot condition on itself')
-    const parent = byId.get(condition.field)
-    if (!parent) fail('unknown-condition-field', condition.field)
-    if (parent.options.length > 0) {
-      const allowed = new Set(parent.options.map(o => o.id))
-      const wanted = 'equals' in condition ? [condition.equals] : condition.in
-      for (const value of wanted) {
-        if (!allowed.has(value)) fail('invalid-condition', `${value} is not an option of ${condition.field}`)
-      }
-    }
-  }
-
-  const rawValues = input.values !== undefined ? input.values : (input.answers !== undefined ? input.answers : input.selections)
-  const values: Record<string, string> = {}
-  if (rawValues !== undefined && rawValues !== null) {
-    if (!isRecord(rawValues)) fail('invalid-ashby-snapshot', 'values must be an object')
-    for (const [key, value] of Object.entries(rawValues)) {
-      if (!byId.has(key)) fail('invalid-ashby-snapshot', `value for unknown field ${key}`)
-      if (typeof value !== 'string') fail('invalid-ashby-snapshot', `value for ${key} must be a string`)
-      values[key] = value
+  const rawAnswers = input.answers
+  const answers: Record<string, string> = {}
+  if (rawAnswers !== undefined && rawAnswers !== null) {
+    if (!isRecord(rawAnswers)) fail('invalid-ashby-snapshot', 'answers must be an object')
+    for (const [key, value] of Object.entries(rawAnswers)) {
+      if (!byId.has(key)) fail('invalid-ashby-snapshot', `answer for unknown field ${key}`)
+      if (typeof value !== 'string') fail('invalid-ashby-snapshot', `answer for ${key} must be a string`)
+      answers[key] = value
     }
   }
 
   // Active = no condition, or parent active and parent value matches.
-  // Cycles in the condition graph are malformed snapshots.
   const activeMemo = new Map<string, boolean>()
-  const visiting = new Set<string>()
   const isActive = (field: ParsedField): boolean => {
     const memoized = activeMemo.get(field['field-id'])
     if (memoized !== undefined) return memoized
-    if (visiting.has(field['field-id'])) fail('invalid-condition', 'condition cycle')
-    visiting.add(field['field-id'])
     let active = true
     const condition = field['visible-when']
     if (condition) {
       const parent = byId.get(condition.field) as ParsedField
-      const parentValue = values[condition.field]
+      const parentValue = answers[condition.field]
       const wanted = 'equals' in condition ? [condition.equals] : condition.in
       active = isActive(parent) && parentValue !== undefined && wanted.includes(parentValue)
     }
-    visiting.delete(field['field-id'])
     activeMemo.set(field['field-id'], active)
     return active
   }

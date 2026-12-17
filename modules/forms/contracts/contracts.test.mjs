@@ -108,6 +108,30 @@ test('C4: extra/unknown fields rejected at every level; bad shapes and versions 
   assert.equal(codeOf(() => parseForm('x')), 'invalid-record')
 })
 
+test('C4: sparse arrays are rejected at every snapshot and canonical boundary', () => {
+  const sparseOptions = valid()
+  sparseOptions.fields[2].options = new Array(2)
+  assert.equal(codeOf(() => parseForm(sparseOptions)), 'invalid-record')
+  const sparseFields = valid()
+  sparseFields.fields = new Array(2)
+  assert.equal(codeOf(() => parseForm(sparseFields)), 'invalid-record')
+  assert.equal(codeOf(() => canonicalJson(new Array(1))), 'unsupported-value')
+  const partial = new Array(3)
+  partial[0] = 1
+  partial[2] = 2
+  assert.equal(codeOf(() => canonicalJson(partial)), 'unsupported-value')
+  assert.equal(canonicalJson([1, 2]), '[1,2]')
+})
+
+test('C4: canonicalJson accepts only JSON primitives, arrays and plain records', () => {
+  for (const value of [new Date(0), new Map([['a', 1]]), new Set([1]), new Uint8Array([1])]) {
+    assert.equal(codeOf(() => canonicalJson(value)), 'unsupported-value')
+  }
+  const nullProto = Object.assign(Object.create(null), {b: 1, a: 2})
+  assert.equal(canonicalJson(nullProto), '{"a":2,"b":1}')
+  assert.equal(canonicalJson({b: [1, 2], a: 'x'}), '{"a":"x","b":[1,2]}')
+})
+
 test('C4: visible-when cycle stops', () => {
   const s = valid()
   s.fields[2]['visible-when'] = {'field-id': 'sponsorship', 'option-id': 'yes'}

@@ -19,7 +19,9 @@ function fail(code: string, detail?: string): never {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
 }
 
 function checkKeys(record: Record<string, unknown>, required: string[]): void {
@@ -67,14 +69,16 @@ export type FormSnapshot = {
 function parseOptions(value: unknown, type: string): FormOption[] {
   if (!Array.isArray(value)) fail('invalid-record', 'options must be an array')
   const seen = new Set<string>()
-  const options = value.map(option => {
+  const options: FormOption[] = []
+  for (let i = 0; i < value.length; i += 1) {
+    const option = value[i]
     if (!isRecord(option)) fail('invalid-record', 'option must be an object')
     checkKeys(option, ['id', 'label'])
     const id = nonEmptyString(option.id)
     if (seen.has(id)) fail('duplicate-option-id', id)
     seen.add(id)
-    return {id, label: nonEmptyString(option.label)}
-  })
+    options.push({id, label: nonEmptyString(option.label)})
+  }
   if (CHOICE_TYPES.has(type) && options.length === 0) {
     fail('invalid-record', `choice field type ${type} needs at least one option`)
   }
@@ -154,9 +158,13 @@ export function parseForm(input: unknown): FormSnapshot {
     fail('unsupported-provider', input.provider)
   }
   const jobId = nonEmptyString(input['job-id'])
-  if (!Array.isArray(input.fields)) fail('invalid-record', 'fields must be an array')
+  const rawFields = input.fields
+  if (!Array.isArray(rawFields)) fail('invalid-record', 'fields must be an array')
   const seen = new Set<string>()
-  const fields = input.fields.map(raw => parseField(raw, seen))
+  const fields: FormField[] = []
+  for (let i = 0; i < rawFields.length; i += 1) {
+    fields.push(parseField(rawFields[i], seen))
+  }
   checkVisibleConditions(fields)
   return {
     'schema-version': 1,
@@ -175,7 +183,11 @@ export function canonicalJson(value: unknown): string {
     if (!Number.isSafeInteger(value)) fail('unsupported-value', String(value))
     return String(value)
   }
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (Array.isArray(value)) {
+    const items: string[] = []
+    for (let i = 0; i < value.length; i += 1) items.push(canonicalJson(value[i]))
+    return `[${items.join(',')}]`
+  }
   if (isRecord(value)) {
     const keys = Object.keys(value).sort()
     return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`

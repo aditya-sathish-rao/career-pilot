@@ -125,13 +125,14 @@ non-existent `day`, an invalid clock value, or a non-array `events` throws
 
 ## Replay and determinism
 
-Replaying the same events - same ids, any order, any number of times -
-returns the identical summary: events are deduplicated by stable id before
-counting (operations converge regardless of partial prior runs). If two
-different records share an id, the lexicographically smallest normalized
-record (`id`, stage, timestamp, subject, reason) wins, so the result does
-not depend on input order. Identical input always yields identical output,
-including key order.
+Replaying the same valid events - same ids, any order, any number of times -
+returns the identical summary: valid events are deduplicated by stable id
+before counting (operations converge regardless of partial prior runs).
+Malformed entries have no stable id and are not deduplicated, so each
+occurrence is tallied in `invalid-events`. If two different records share an
+id, the lexicographically smallest normalized record (`id`, stage, timestamp,
+subject, reason) wins, so the result does not depend on input order.
+Identical input always yields identical output, including key order.
 
 Day boundaries use the IANA timezone calendar (via `Intl.DateTimeFormat`),
 so DST spring-forward/fall-back days resolve by local calendar day, and the

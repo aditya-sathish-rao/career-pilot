@@ -1,0 +1,68 @@
+{
+  "schema-version": 1,
+  "provider": "ashby",
+  "job-id": "job-as-1",
+  "fields": [
+    {
+      "id": "fullName",
+      "type": "text",
+      "label": "Full name",
+      "required": true,
+      "visible-when": null,
+      "options": []
+    },
+    {
+      "id": "startDate",
+      "type": "date",
+      "label": "Earliest start date",
+      "required": false,
+      "visible-when": null,
+      "options": []
+    },
+    {
+      "id": "relocate",
+      "type": "radio",
+      "label": "Willing to relocate",
+      "required": false,
+      "visible-when": null,
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "label": "No"
+        }
+      ]
+    },
+    {
+      "id": "skills",
+      "type": "multiselect",
+      "label": "Skills",
+      "required": true,
+      "visible-when": null,
+      "options": [
+        {
+          "id": "rust",
+          "label": "Rust"
+        },
+        {
+          "id": "go",
+          "label": "Go"
+        }
+      ]
+    },
+    {
+      "id": "relocationCity",
+      "type": "text",
+      "label": "Preferred city",
+      "required": true,
+      "visible-when": {
+        "field-id": "relocate",
+        "option-id": "yes"
+      },
+      "options": []
+    }
+  ]
+}

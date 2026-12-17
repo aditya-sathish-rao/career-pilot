@@ -1,0 +1,71 @@
+{
+  "record": {
+    "schema-version": 1,
+    "provider": "greenhouse",
+    "job-id": "job-gh-1",
+    "fields": [
+      {
+        "id": "full-name",
+        "type": "text",
+        "label": "Full name",
+        "required": true,
+        "visible-when": null,
+        "options": []
+      },
+      {
+        "id": "resume",
+        "type": "file",
+        "label": "Resume",
+        "required": true,
+        "visible-when": null,
+        "options": []
+      },
+      {
+        "id": "work-authorization",
+        "type": "radio",
+        "label": "Are you authorized to work?",
+        "required": true,
+        "visible-when": null,
+        "options": [
+          {
+            "id": "yes",
+            "label": "Yes"
+          },
+          {
+            "id": "no",
+            "label": "No"
+          }
+        ]
+      },
+      {
+        "id": "sponsorship",
+        "type": "select",
+        "label": "Sponsorship needed?",
+        "required": true,
+        "visible-when": {
+          "field-id": "work-authorization",
+          "option-id": "yes"
+        },
+        "options": [
+          {
+            "id": "yes",
+            "label": "Yes"
+          },
+          {
+            "id": "no",
+            "label": "No"
+          }
+        ]
+      },
+      {
+        "id": "full-name",
+        "type": "text",
+        "label": "Full name",
+        "required": true,
+        "visible-when": null,
+        "options": []
+      }
+    ]
+  },
+  "expected-code": "duplicate-field-id"
+}

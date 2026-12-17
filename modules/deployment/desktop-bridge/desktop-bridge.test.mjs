@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildSession, openSession, recordDecision, reconcileReadOnly} from './index.ts'
+import {planMigration} from '../../history/reconcile/index.ts'
 import {mapProfiles} from '../../profile/mapping/index.ts'
 import {readBoards} from '../board-bridge/index.ts'
 
@@ -71,7 +72,7 @@ test('C1 skipped opposite cases: excluded company/title and dismissed decision a
       job('gone:1'),
       job('fresh:1'),
     ]),
-  }, {clock, excludedCompanies: ['blockedco'], excludedTitles: ['senior manager']})
+  }, {clock, 'excluded-companies': ['blockedco'], 'excluded-titles': ['senior manager']})
   assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
   assert.deepEqual(session.skipped.map(s => [s.job.id, s.code]), [
     ['exco:1', 'excluded'],
@@ -110,6 +111,20 @@ test('C1 held mapping blocks wave-5 preparation but not the existing pdf-review 
   assert.deepEqual(wave5.skipped.map(s => s.code), ['mapping-held'])
   const pdf = buildSession(parts, {clock})
   assert.deepEqual(pdf.routed.map(r => r.route), ['pdf-review'])
+})
+
+test('C1 confirmed decision is accepted by recordDecision and skips the opening as confirmed on restart', async () => {
+  const stored = {decisions: []}
+  const store = {
+    async loadDecisions() { return structuredClone(stored.decisions) },
+    async saveDecisions(next) { stored.decisions = structuredClone(next) },
+  }
+  const added = await recordDecision(store, decision('done:1', {to: 'confirmed'}))
+  assert.equal(added['written'], true)
+  const session = await openSession({store, mappings: readyMappings(), boards: boardsResult([job('done:1'), job('fresh:1')]), clock})
+  assert.deepEqual(session['decision-holds'], [])
+  assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
+  assert.deepEqual(session.skipped.map(s => [s.job.id, s.code]), [['done:1', 'confirmed']])
 })
 
 test('C2 restart preserves decisions: reopening yields identical decisions with no duplicates', async () => {
@@ -225,6 +240,93 @@ test('C4 reconcileReadOnly plans without writes and surfaces unresolved attempts
   }, {clock})
   assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
   assert.deepEqual(session.skipped.map(s => [s.job.id, s.code]), [['keep:1', 'unresolved']])
+})
+
+test('C4 reconcileReadOnly never clears unresolved-attempt holds without an explicit resolved latest decision', () => {
+  const opening = decision('stuck:1')['opening-key']
+  const digestBase = 'b'.repeat(64)
+  const ledgerEntry = (eventId, over = {}) => ({
+    'event-id': eventId, 'opening-key': opening, digest: digestBase,
+    from: 'drafted', to: 'pending-owner', actor: 'runner',
+    at: '2026-01-01T00:00:00.000Z', reason: 'ready',
+    manifest: {digest: digestBase}, 'attempt-status': 'resolved', ...over,
+  })
+  const unresolvedEntry = ledgerEntry('evt-unresolved', {
+    digest: 'c'.repeat(64), manifest: {digest: 'c'.repeat(64)}, 'attempt-status': 'unresolved',
+  })
+  const priorRunnerEvent = {
+    'event-id': 'evt-found', 'opening-key': opening, digest: 'd'.repeat(64),
+    from: null, to: 'found', actor: 'runner', at: '2025-12-31T00:00:00.000Z', reason: 'found',
+  }
+  const fromLedger = reconcileReadOnly([ledgerEntry('evt-planned'), unresolvedEntry], [])
+  assert.deepEqual(fromLedger.unresolved.map(u => u['posting-id']), ['stuck:1'])
+  const fromRunner = reconcileReadOnly([unresolvedEntry], [priorRunnerEvent])
+  assert.deepEqual(fromRunner.unresolved.map(u => u['posting-id']), ['stuck:1'])
+  const session = buildSession({
+    mappings: readyMappings(), reconciled: fromLedger,
+    boards: boardsResult([job('stuck:1'), job('fresh:1')]),
+  }, {clock})
+  assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
+  assert.deepEqual(session.skipped.map(s => [s.job.id, s.code]), [['stuck:1', 'unresolved']])
+
+  const resolved = buildSession({
+    mappings: readyMappings(),
+    reconciled: {
+      decisions: [decision('stuck:1', {'attempt-status': 'resolved'})],
+      holds: [{code: 'unresolved-attempt', 'event-id': 'evt-unresolved', 'opening-key': opening}],
+    },
+    boards: boardsResult([job('stuck:1')]),
+  }, {clock})
+  assert.deepEqual(resolved.unresolved, [])
+})
+
+test('C1 bare MigrationPlan with skip-existing is rejected instead of routing an applied opening fresh', () => {
+  const opening = decision('applied:1')['opening-key']
+  const entry = {
+    'event-id': 'evt-applied', 'opening-key': opening, digest,
+    from: 'found', to: 'applied', actor: 'runner',
+    at: '2026-01-01T00:00:00.000Z', reason: 'submitted',
+    manifest: {digest}, 'attempt-status': 'resolved',
+  }
+  const plan = planMigration([entry], [entry])
+  assert.equal(plan.report['skipped-existing'], 1)
+  assert.throws(
+    () => buildSession({mappings: readyMappings(), reconciled: plan, boards: boardsResult([job('applied:1')])}, {clock}),
+    err => err?.code === 'invalid-session-input',
+  )
+})
+
+test('boundary: non-array reconciled state fields and malformed entries throw invalid-session-input', () => {
+  const boards = boardsResult([job('fresh:1')])
+  const badStates = [
+    {decisions: [], unresolved: 5},
+    {decisions: [], holds: 'nope'},
+    {decisions: [], 'decision-holds': {}},
+    {decisions: [], unresolved: [5]},
+    {decisions: [], holds: [null]},
+    {decisions: [], 'decision-holds': [{}]},
+  ]
+  for (const reconciled of badStates) {
+    assert.throws(
+      () => buildSession({mappings: readyMappings(), reconciled, boards}, {clock}),
+      err => err?.code === 'invalid-session-input',
+    )
+  }
+})
+
+test('boundary: openings missing valid identity fields are dropped instead of routed fresh', () => {
+  const session = buildSession({
+    mappings: readyMappings(),
+    reconciled: {decisions: [decision('noboard:1')]},
+    boards: boardsResult([
+      job('noboard:1', {'source-board': ''}),
+      job('noprovider:1', {'source-provider': 42}),
+      job('fresh:1'),
+    ]),
+  }, {clock})
+  assert.deepEqual(session['dropped-openings'].map(d => d.code), ['invalid-opening', 'invalid-opening'])
+  assert.deepEqual(session['successful-results'].map(j => j.id), ['fresh:1'])
+  assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
 })
 
 test('boundary: malformed openings and decisions are held/dropped with codes, never trusted or fatal to the session', () => {

@@ -49,9 +49,6 @@ export type ReconciledState = {
 export type BuildSessionOptions = {
   clock?: () => Date
   'wave-5-enabled'?: boolean
-  wave5Enabled?: boolean
-  excludedCompanies?: string[]
-  excludedTitles?: string[]
   'excluded-companies'?: string[]
   'excluded-titles'?: string[]
 }
@@ -121,8 +118,10 @@ function parseDecision(input: unknown): DecisionRecord | null {
   if (digest !== null && digest !== undefined && (typeof digest !== 'string' || !DIGEST_RE.test(digest))) return null
   // Desktop ledger decisions name the outcome in `to`; some carry `status`.
   const to = input['to'] ?? input['status']
-  const toNorm = to === 'submitted' ? 'applied' : to === 'dismissed' ? 'skipped' : to === 'abandoned' ? 'skipped' : to
-  if (typeof toNorm !== 'string' || (!STATES.has(toNorm) && to !== 'submitted' && to !== 'dismissed' && to !== 'abandoned')) return null
+  if (typeof to !== 'string') return null
+  const toNorm = to === 'submitted' || to === 'confirmed' ? 'applied'
+    : to === 'dismissed' || to === 'abandoned' ? 'skipped' : to
+  if (!STATES.has(toNorm)) return null
   const from = input['from'] ?? null
   if (from !== null && (typeof from !== 'string' || !STATES.has(from))) return null
   const actor = input['actor']
@@ -171,79 +170,82 @@ function normalizeDecisions(raw: unknown): {decisions: DecisionRecord[], holds: 
   return {decisions, holds}
 }
 
-// Accepts: a decisions array, {decisions, unresolved?}, a MigrationPlan
-// (decisions derived from append/skip-existing actions, holds from hold
-// actions), or a reconcileReadOnly() result. Anything else is invalid input.
+// Accepts: a decisions array, {decisions, unresolved?, holds?, decision-holds?},
+// or a reconcileReadOnly() result. Anything else is invalid input.
 export function normalizeReconciled(input: unknown): ReconciledState {
   if (Array.isArray(input)) {
     const {decisions, holds} = normalizeDecisions(input)
     return {decisions, unresolved: unresolvedFrom(decisions), holds: [], 'decision-holds': holds}
   }
   if (!isRecord(input)) throw codedError('invalid-session-input')
-  if (Array.isArray(input['actions'])) {
-    // MigrationPlan shape from W2-R planMigration.
-    const planned: unknown[] = []
-    const holds: ReconciledState['holds'] = []
-    for (const action of input['actions'] as unknown[]) {
-      if (!isRecord(action)) continue
-      if (action['type'] === 'append' && isRecord(action['event'])) planned.push(action['event'])
-      if (action['type'] === 'hold') {
-        holds.push({
-          code: typeof action['code'] === 'string' ? action['code'] : 'hold',
-          'event-id': typeof action['event-id'] === 'string' ? action['event-id'] : null,
-          'opening-key': parseOpeningKey(action['opening-key']),
-        })
-      }
-    }
-    const {decisions, holds: decisionHolds} = normalizeDecisions(planned)
-    return {decisions, unresolved: unresolvedFrom(decisions, holds), holds, 'decision-holds': decisionHolds}
-  }
   const rawDecisions = input['decisions']
   if (!Array.isArray(rawDecisions)) throw codedError('invalid-session-input')
+  const optionalArray = (key: string): unknown[] => {
+    const value = input[key]
+    if (value === undefined) return []
+    if (!Array.isArray(value)) throw codedError('invalid-session-input')
+    return value
+  }
+  const unresolvedRaw = optionalArray('unresolved')
+  const holdsRaw = optionalArray('holds')
+  const decisionHoldsRaw = optionalArray('decision-holds')
   const {decisions, holds: decisionHolds} = normalizeDecisions(rawDecisions)
-  const unresolved: OpeningKey[] = []
-  const seenUnresolved = new Set<string>()
-  const pushUnresolved = (key: OpeningKey | null) => {
-    if (!key) return
-    const id = openingKeyString(key)
-    if (seenUnresolved.has(id)) return
-    seenUnresolved.add(id)
-    unresolved.push(key)
-  }
-  for (const entry of (input['unresolved'] ?? []) as unknown[]) {
+  const explicitUnresolved: OpeningKey[] = []
+  for (const entry of unresolvedRaw) {
     const raw = isRecord(entry) && 'opening-key' in entry ? entry['opening-key'] : entry
-    pushUnresolved(parseOpeningKey(raw))
+    const key = parseOpeningKey(raw)
+    if (!key) throw codedError('invalid-session-input')
+    explicitUnresolved.push(key)
   }
-  const holdsRaw = Array.isArray(input['holds']) ? input['holds'] : []
   const holds: ReconciledState['holds'] = []
   for (const entry of holdsRaw) {
-    if (!isRecord(entry)) continue
-    const key = parseOpeningKey(entry['opening-key'])
-    holds.push({code: typeof entry['code'] === 'string' ? entry['code'] : 'hold', 'event-id': typeof entry['event-id'] === 'string' ? entry['event-id'] : null, 'opening-key': key})
-    if (entry['code'] === 'unresolved-attempt') pushUnresolved(key)
+    if (!isRecord(entry) || typeof entry['code'] !== 'string') throw codedError('invalid-session-input')
+    const eventId = entry['event-id']
+    if (eventId !== null && eventId !== undefined && typeof eventId !== 'string') throw codedError('invalid-session-input')
+    const rawKey = entry['opening-key']
+    let key: OpeningKey | null = null
+    if (rawKey !== null && rawKey !== undefined) {
+      key = parseOpeningKey(rawKey)
+      if (!key) throw codedError('invalid-session-input')
+    }
+    holds.push({code: entry['code'], 'event-id': typeof eventId === 'string' ? eventId : null, 'opening-key': key})
   }
-  for (const d of decisions) if (d['attempt-status'] === 'unresolved') pushUnresolved(d['opening-key'])
-  const extraHolds = Array.isArray(input['decision-holds']) ? input['decision-holds'] as ReconciledState['decision-holds'] : []
-  return {decisions, unresolved, holds, 'decision-holds': [...decisionHolds, ...extraHolds]}
+  const extraHolds: ReconciledState['decision-holds'] = []
+  for (const entry of decisionHoldsRaw) {
+    if (!isRecord(entry) || typeof entry['code'] !== 'string') throw codedError('invalid-session-input')
+    const eventId = entry['event-id']
+    if (eventId !== null && eventId !== undefined && typeof eventId !== 'string') throw codedError('invalid-session-input')
+    extraHolds.push({code: entry['code'], 'event-id': typeof eventId === 'string' ? eventId : null})
+  }
+  return {
+    decisions,
+    unresolved: unresolvedFrom(decisions, holds, explicitUnresolved),
+    holds,
+    'decision-holds': [...decisionHolds, ...extraHolds],
+  }
 }
 
-function unresolvedFrom(decisions: DecisionRecord[], holds: ReconciledState['holds'] = []): OpeningKey[] {
+function unresolvedFrom(decisions: DecisionRecord[], holds: ReconciledState['holds'] = [], extra: OpeningKey[] = []): OpeningKey[] {
+  const candidates: OpeningKey[] = []
+  for (const d of decisions) {
+    if (d['attempt-status'] === 'unresolved') candidates.push(d['opening-key'])
+  }
+  for (const h of holds) {
+    if (h.code === 'unresolved-attempt' && h['opening-key']) candidates.push(h['opening-key'])
+  }
+  candidates.push(...extra)
+  const latest = new Map<string, DecisionRecord>()
+  for (const d of decisions) latest.set(openingKeyString(d['opening-key']), d)
   const out: OpeningKey[] = []
   const seen = new Set<string>()
-  const push = (key: OpeningKey) => {
+  for (const key of candidates) {
     const id = openingKeyString(key)
-    if (!seen.has(id)) { seen.add(id); out.push(key) }
+    if (seen.has(id)) continue
+    seen.add(id)
+    if (latest.get(id)?.['attempt-status'] === 'resolved') continue
+    out.push(key)
   }
-  for (const d of decisions) {
-    if (d['attempt-status'] === 'unresolved') push(d['opening-key'])
-  }
-  for (const h of holds) if (h.code === 'unresolved-attempt' && h['opening-key']) push(h['opening-key'])
-  // Latest decision wins: if the last decision for an opening is resolved
-  // (not unresolved), it is not blocked.
-  return out.filter(key => {
-    const mine = decisions.filter(d => openingKeyString(d['opening-key']) === openingKeyString(key))
-    return mine.length === 0 || mine[mine.length - 1]['attempt-status'] === 'unresolved'
-  })
+  return out
 }
 
 // Read-only reconciliation over W2-R planning: derives the decision list and
@@ -271,19 +273,18 @@ function parseJob(input: unknown): Job | null {
   const title = str(input['title'])
   const url = str(input['url'])
   const description = str(input['description'])
-  if (!id || !company || !title || !url || !description) return null
+  const sourceProvider = str(input['source-provider'])
+  const sourceBoard = str(input['source-board'])
+  if (!validId(id) || !validId(sourceProvider) || !validId(sourceBoard)) return null
+  if (!company || !title || !url || !description) return null
   let parsedUrl: URL
   try { parsedUrl = new URL(url) } catch { return null }
   if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) return null
-  const job: Job = {id, company, title, url: parsedUrl.href, description, 'source-provider': input['source-provider'] as Job['source-provider'], 'source-board': str(input['source-board'])}
-  if (input['source-provider'] === undefined) delete (job as RawRecord)['source-provider']
-  return job
+  return {id, company, title, url: parsedUrl.href, description, 'source-provider': sourceProvider as Job['source-provider'], 'source-board': sourceBoard}
 }
 
 function jobOpeningKey(job: Job): OpeningKey {
-  const provider = job['source-provider'] ?? 'unknown'
-  const board = job['source-board'] ?? 'unknown'
-  return {provider, 'employer-board': board, 'posting-id': job.id}
+  return {provider: job['source-provider'], 'employer-board': job['source-board'], 'posting-id': job.id}
 }
 
 export function uniqueOpenings(jobs: unknown[]): {jobs: Job[], dropped: DesktopSession['dropped-openings']} {
@@ -359,9 +360,9 @@ export function buildSession(parts: {mappings: unknown, reconciled: unknown, boa
     ? boards['partial-coverage']
     : outcomes.some(o => !retiresUnseenJobs(o))
 
-  const wave5Enabled = options['wave-5-enabled'] ?? options['wave5Enabled'] ?? false
-  const excludedCompanies = [...stringList(options['excluded-companies']), ...stringList(options['excludedCompanies'])]
-  const excludedTitles = [...stringList(options['excluded-titles']), ...stringList(options['excludedTitles'])]
+  const wave5Enabled = options['wave-5-enabled'] ?? false
+  const excludedCompanies = stringList(options['excluded-companies'])
+  const excludedTitles = stringList(options['excluded-titles'])
 
   // Latest decision per opening wins.
   const latestByOpening = new Map<string, DecisionRecord>()
@@ -429,9 +430,6 @@ export async function openSession(input: {
   boards: unknown
   clock?: () => Date
   'wave-5-enabled'?: boolean
-  wave5Enabled?: boolean
-  excludedCompanies?: string[]
-  excludedTitles?: string[]
   'excluded-companies'?: string[]
   'excluded-titles'?: string[]
 }): Promise<DesktopSession> {

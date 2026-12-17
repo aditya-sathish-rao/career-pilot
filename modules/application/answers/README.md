@@ -65,7 +65,9 @@ Stable held codes: `sensitive-field`, `legal-field`,
   never form approval.
 - Responses for unknown field IDs are held as `unsupported-field`, never
   silently filled. Unsupported field types are held as
-  `unsupported-field-type`.
+  `unsupported-field-type` when a response is present, as
+  `unanswered-required-field` when required without a response, and
+  omitted when optional without a response.
 
 Replay is deterministic: identical inputs produce identical output.
 

@@ -11,7 +11,9 @@ provider-reader code lives here.
 - `parseForm(input)` - validate a snapshot, return a fresh parsed `FormSnapshot`.
 - `digestForm(input)` - SHA-256 hex of the canonical JSON of the validated snapshot.
 - `canonicalJson(value)` - canonical JSON string (sorted keys, array order
-  preserved; numbers must be finite safe integers).
+  preserved; numbers must be finite safe integers). Accepts only JSON
+  primitives, dense arrays and plain records; sparse arrays and other object
+  instances give `unsupported-value`.
 - `PROVIDERS`, `SUPPORTED_FIELD_TYPES` - the closed provider and supported
   field-type sets.
 
@@ -54,6 +56,8 @@ Field: `{id, type, label, required, visible-when, options}`
   `PROVIDERS` gives `unsupported-provider`.
 - A `visible-when` naming a missing field gives `dangling-field-id`; naming
   a missing option of an existing field gives `dangling-option-id`.
+- Snapshot arrays are dense: sparse `fields` or `options` arrays give
+  `invalid-record`.
 - Parsing is deterministic and replay-safe: parsing the same input twice
   yields deep-equal fresh objects, the input is never mutated, and
   `digestForm` is object-key-order independent (array order matters).

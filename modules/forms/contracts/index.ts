@@ -174,7 +174,7 @@ export function parseForm(input: unknown): FormSnapshot {
   }
 }
 
-/** Canonical JSON: recursively sorted keys, preserved array order; numbers must be finite safe integers. */
+/** Canonical JSON: recursively sorted keys, preserved array order; accepts JSON primitives, dense arrays and plain records; numbers must be finite safe integers. */
 export function canonicalJson(value: unknown): string {
   if (value === null) return 'null'
   if (typeof value === 'string') return JSON.stringify(value)

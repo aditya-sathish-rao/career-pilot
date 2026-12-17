@@ -78,9 +78,11 @@ an idempotent no-op; a conflicting outcome throws
 
 - Unresolved locks persist across day boundaries: a `reserved` or
   `uncertain` opening blocks new attempts on later local days (same
-  or different digest) until reconciled as applied or confirmed
-  unused. The daily budget itself resets at the local-day boundary;
-  a confirmed outcome charges its original day.
+  or different digest) until reconciled. A confirmed-unused outcome
+  releases the opening for reuse; an applied outcome keeps new
+  attempts denied as `opening-already-confirmed`. The daily budget
+  itself resets at the local-day boundary; a confirmed outcome charges
+  its original day.
 - Charged statuses are `reserved`, `uncertain`, and `confirmed`;
   `released` is not charged. One record exists per opening+digest:
   a confirmed-unused record may be reused for a fresh attempt (it

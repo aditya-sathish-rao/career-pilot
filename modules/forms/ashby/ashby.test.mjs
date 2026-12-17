@@ -272,6 +272,12 @@ test('malformed snapshot-shaped input is rejected with stable codes', () => {
         {'option-id': 'x', label: 'X again'},
       ],
     })]), 'duplicate-option-id'],
+    [snapshotShape([snapshotField({active: false})]), 'invalid-ashby-snapshot'],
+    [snapshotShape([
+      snapshotField({'field-id': 'r', active: true}),
+      snapshotField({'field-id': 'p', 'visible-when': {field: 'r', equals: 'no'}, active: false}),
+      snapshotField({'field-id': 'c', 'visible-when': {field: 'p', equals: 'x'}, active: true}),
+    ]), 'invalid-ashby-snapshot'],
     [snapshotShape([snapshotField({
       'field-id': 'p',
       type: 'select',
@@ -286,17 +292,24 @@ test('malformed snapshot-shaped input is rejected with stable codes', () => {
 test('snapshot effective required is active and declared-required', () => {
   const snapshot = readAshby(snapshotShape([
     snapshotField({
+      'field-id': 'p',
+      type: 'select',
+      active: true,
+      options: [{'option-id': 'yes', label: 'Yes'}],
+    }),
+    snapshotField({
       'field-id': 'a',
       required: true,
       'declared-required': true,
       active: false,
+      'visible-when': {field: 'p', equals: 'yes'},
     }),
-  ], {'active-field-ids': ['a'], 'required-field-ids': ['a']}))
-  assert.deepEqual(snapshot['active-field-ids'], [])
+  ], {'active-field-ids': ['p', 'a'], 'required-field-ids': ['a']}))
+  assert.deepEqual(snapshot['active-field-ids'], ['p'])
   assert.deepEqual(snapshot['required-field-ids'], [])
-  assert.equal(snapshot.fields[0].active, false)
-  assert.equal(snapshot.fields[0]['declared-required'], true)
-  assert.equal(snapshot.fields[0].required, false)
+  assert.equal(snapshot.fields[1].active, false)
+  assert.equal(snapshot.fields[1]['declared-required'], true)
+  assert.equal(snapshot.fields[1].required, false)
 })
 
 test('assessAshbySnapshot fails closed on malformed snapshots', () => {
@@ -308,6 +321,10 @@ test('assessAshbySnapshot fails closed on malformed snapshots', () => {
   throwsCode(() => assessAshbySnapshot(page(), malformedCurrent), 'invalid-ashby-snapshot')
   throwsCode(
     () => assessAshbySnapshot(snapshotShape([snapshotField({options: [null]})]), page()),
+    'invalid-ashby-snapshot',
+  )
+  throwsCode(
+    () => assessAshbySnapshot(page(), snapshotShape([snapshotField({'field-id': 'a', active: false})])),
     'invalid-ashby-snapshot',
   )
   assert.equal(requiresFreshReview(page(), page()), false)

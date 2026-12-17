@@ -192,8 +192,8 @@ function parseSnapshotField(raw: unknown): ParsedField & {active: boolean} {
   }
 }
 
-function validateConditions(fields: ParsedField[]): Map<string, ParsedField> {
-  const byId = new Map<string, ParsedField>()
+function validateConditions<T extends ParsedField>(fields: T[]): Map<string, T> {
+  const byId = new Map<string, T>()
   for (const field of fields) {
     if (byId.has(field['field-id'])) fail('duplicate-field-id', field['field-id'])
     byId.set(field['field-id'], field)
@@ -245,7 +245,15 @@ function cloneSnapshot(input: Record<string, unknown>): AshbySnapshot {
     fail('invalid-ashby-snapshot', 'active-field-ids must contain strings')
   }
   const parsed = input.fields.map(raw => parseSnapshotField(raw))
-  validateConditions(parsed)
+  const byId = validateConditions(parsed)
+  for (const field of parsed) {
+    const condition = field['visible-when']
+    if (!condition) {
+      if (!field.active) fail('invalid-ashby-snapshot', `unconditional field ${field['field-id']} must be active`)
+    } else if (field.active && !(byId.get(condition.field) as ParsedField & {active: boolean}).active) {
+      fail('invalid-ashby-snapshot', `field ${field['field-id']} cannot be active while its parent is inactive`)
+    }
+  }
   const fields: AshbyField[] = parsed.map(field => ({
     'field-id': field['field-id'],
     type: field.type,

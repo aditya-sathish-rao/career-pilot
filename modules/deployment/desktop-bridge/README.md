@@ -94,7 +94,8 @@ replaying the same decision writes nothing (`written: false`); the same
 malformed decisions throw `invalid-decision`.
 
 `reconcileReadOnly(desktopLedger, runnerEvents)` runs the W2-R dry-run plan
-and merges planned appends with existing runner events into a
+and merges every parseDecision-valid desktop ledger row (including
+historical, skip-existing and held rows) with existing runner events into a
 `ReconciledState` ({`decisions`, `unresolved`, `holds`, `decision-holds`})
 without writing anywhere.
 

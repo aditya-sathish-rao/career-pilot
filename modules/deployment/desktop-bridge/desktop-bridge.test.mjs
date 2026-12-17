@@ -436,3 +436,30 @@ test('reconcileReadOnly keeps legacy decisions without manifest and explicit res
   assert.deepEqual(resolvedSession.routed.map(r => r.job.id), ['fresh:1'])
   assert.deepEqual(resolvedSession.skipped.map(s => [s.job.id, s.code]), [['kept:1', 'confirmed']])
 })
+
+test('reconcileReadOnly does not let migrated runner events shadow ledger attempt-status', () => {
+  const opening = {provider: 'greenhouse', 'employer-board': 'gh-example', 'posting-id': 'kept:1'}
+  const base = {
+    'opening-key': opening, from: 'found', actor: 'owner',
+    at: '2026-01-01T00:00:00.000Z', reason: 'done',
+  }
+  const unresolved = {
+    ...base, 'event-id': 'evt-u', digest: 'b'.repeat(64), to: 'pending-owner',
+    manifest: {digest: 'b'.repeat(64)}, 'attempt-status': 'unresolved',
+  }
+  const resolved = {
+    ...base, 'event-id': 'evt-e', digest, to: 'confirmed',
+    manifest: {digest}, 'attempt-status': 'resolved',
+  }
+  const runnerEvent = {
+    ...base, 'event-id': 'evt-e', digest, to: 'applied', reason: 'done',
+  }
+  const reconciled = reconcileReadOnly([unresolved, resolved], [runnerEvent])
+  assert.deepEqual(reconciled.unresolved, [])
+  const session = buildSession({
+    mappings: readyMappings(), reconciled,
+    boards: boardsResult([job('kept:1'), job('fresh:1')]),
+  }, {clock})
+  assert.deepEqual(session.routed.map(r => r.job.id), ['fresh:1'])
+  assert.deepEqual(session.skipped.map(s => [s.job.id, s.code]), [['kept:1', 'confirmed']])
+})

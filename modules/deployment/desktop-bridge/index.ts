@@ -278,12 +278,23 @@ export function reconcileReadOnly(desktopLedger: unknown, runnerEvents: unknown)
   const ledger = Array.isArray(desktopLedger) ? desktopLedger.map(toPlanLedgerEntry) : desktopLedger
   const plan = planMigration(ledger, runnerEvents)
   const runner = Array.isArray(runnerEvents) ? runnerEvents : []
-  const planned: unknown[] = [...runner]
+  const ledgerDecisions: DecisionRecord[] = []
+  const ledgerEventIds = new Set<string>()
   if (Array.isArray(desktopLedger)) {
     for (const row of desktopLedger) {
-      if (parseDecision(row)) planned.push(row)
+      const decision = parseDecision(row)
+      if (!decision) continue
+      ledgerDecisions.push(decision)
+      ledgerEventIds.add(decision['event-id'])
     }
   }
+  const planned: unknown[] = [
+    ...runner.filter(event => {
+      const eventId = rawEventId(event)
+      return eventId === null || !ledgerEventIds.has(eventId)
+    }),
+    ...ledgerDecisions,
+  ]
   const {decisions, holds: decisionHolds} = normalizeDecisions(planned)
   const holds: ReconciledState['holds'] = plan.actions
     .filter(a => a.type === 'hold')

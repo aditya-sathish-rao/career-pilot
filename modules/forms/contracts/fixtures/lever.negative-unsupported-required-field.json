@@ -1,0 +1,51 @@
+{
+  "record": {
+    "schema-version": 1,
+    "provider": "lever",
+    "job-id": "job-lv-1",
+    "fields": [
+      {
+        "id": "name",
+        "type": "signature",
+        "label": "Name",
+        "required": true,
+        "visible-when": null,
+        "options": []
+      },
+      {
+        "id": "email",
+        "type": "email",
+        "label": "Email",
+        "required": true,
+        "visible-when": null,
+        "options": []
+      },
+      {
+        "id": "linkedin",
+        "type": "url",
+        "label": "LinkedIn URL",
+        "required": false,
+        "visible-when": null,
+        "options": []
+      },
+      {
+        "id": "source",
+        "type": "select",
+        "label": "How did you hear about us?",
+        "required": false,
+        "visible-when": null,
+        "options": [
+          {
+            "id": "referral",
+            "label": "Referral"
+          },
+          {
+            "id": "board",
+            "label": "Job board"
+          }
+        ]
+      }
+    ]
+  },
+  "expected-code": "unsupported-required-field"
+}

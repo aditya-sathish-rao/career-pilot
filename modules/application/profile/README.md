@@ -8,8 +8,8 @@ no I/O, clock, randomness or models. Synthetic profiles only in tests.
 ## Exports
 
 - `resolveProfile(settings, activeSkill)` - the entry point.
-- Types `ResolveProfileResult`, `HoldReason`, `MappingSettings`
-  (re-exported from `modules/profile/mapping`).
+- Types `ResolveProfileResult` and `HoldReason` (defined here), plus
+  `MappingSettings` re-exported from `modules/profile/mapping`.
 
 ## Input (W1-M mappings shape)
 

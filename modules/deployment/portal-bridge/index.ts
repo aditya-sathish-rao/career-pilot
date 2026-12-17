@@ -128,7 +128,11 @@ function parseScalar(raw: string): {ok: boolean, value: string} {
     return {ok: false, value: trimmed}
   }
   const comment = trimmed.search(/(^|[ \t])#/)
-  return {ok: true, value: (comment === -1 ? trimmed : trimmed.slice(0, comment)).trimEnd()}
+  const value = (comment === -1 ? trimmed : trimmed.slice(0, comment)).trimEnd()
+  if (/^[!&*|>{}\[\],#%@`]/.test(value) || /^[-?:](?:[ \t]|$)/.test(value) || /:(?:[ \t]|$)/.test(value)) {
+    return {ok: false, value: trimmed}
+  }
+  return {ok: true, value}
 }
 
 function parseEntryLine(line: string): {field: string, raw: string} | null {

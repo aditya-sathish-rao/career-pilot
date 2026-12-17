@@ -190,6 +190,32 @@ test('R1 original entry and scalar forms the decoder cannot decode are held', ()
   }
 })
 
+test('review-1 non-plain YAML scalar syntax is held for both name and careers_url', () => {
+  const cases = [
+    'tracked_companies:\n  - name: Other\n    careers_url: !!str https://jobs.lever.co/luna\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: !str https://jobs.lever.co/luna\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: &board https://jobs.lever.co/luna\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: *board\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: |\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: >\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: {url: https://jobs.lever.co/luna}\n',
+    'tracked_companies:\n  - name: Other\n    careers_url: [https://jobs.lever.co/luna]\n',
+    'tracked_companies:\n  - name: !str Luna Labs\n    careers_url: https://jobs.lever.co/other\n',
+    'tracked_companies:\n  - name: &luna Luna Labs\n    careers_url: https://jobs.lever.co/other\n',
+    'tracked_companies:\n  - name: *luna\n    careers_url: https://jobs.lever.co/other\n',
+    'tracked_companies:\n  - name: Luna: Labs\n    careers_url: https://jobs.lever.co/other\n',
+  ]
+  for (const badOriginal of cases) {
+    const fs = fakeFs({'portals.yml': badOriginal})
+    const plan = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+    assert.equal(plan.status, 'invalid', badOriginal)
+    assert.equal(plan.changed, false, badOriginal)
+    assert.equal(plan.after, badOriginal, badOriginal)
+    assert.ok(plan.issues.includes('unsupported-layout'), `${badOriginal}: got ${plan.issues}`)
+    assert.deepEqual(fs.writes, [], badOriginal)
+  }
+})
+
 test('C3 a same-name different-board addition is held, not appended', () => {
   const plan = planAppend({original, candidate: {
     name: 'example labs', provider: 'lever', careers_url: 'https://jobs.lever.co/other',

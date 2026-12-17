@@ -251,6 +251,28 @@ test('review-3 padded existing entry URL still matches the consumer board identi
   }
 })
 
+test('review-4 malformed tracked_companies headers are held', () => {
+  const cases = [
+    ['tracked_companies: []\n', ['unsupported-layout']],
+    ['tracked_companies: {}\n', ['unsupported-layout']],
+    ['tracked_companies: [x]\n', ['unsupported-layout']],
+    ['tracked_companies:\t[]\n', ['unsupported-layout']],
+    ['tracked_companies:\n  - name: Example\n    careers_url: https://example.invalid\ntracked_companies: []\n',
+      ['unsupported-layout', 'multiple-tracked-companies']],
+  ]
+  for (const [badOriginal, expected] of cases) {
+    const fs = fakeFs({'portals.yml': badOriginal})
+    const plan = appendPortalFile({path: 'portals.yml', candidate, ...fs})
+    assert.equal(plan.status, 'invalid', badOriginal)
+    assert.equal(plan.changed, false, badOriginal)
+    assert.equal(plan.after, badOriginal, badOriginal)
+    for (const code of expected) {
+      assert.ok(plan.issues.includes(code), `${badOriginal}: ${code}: got ${plan.issues}`)
+    }
+    assert.deepEqual(fs.writes, [], badOriginal)
+  }
+})
+
 test('C3 a same-name different-board addition is held, not appended', () => {
   const plan = planAppend({original, candidate: {
     name: 'example labs', provider: 'lever', careers_url: 'https://jobs.lever.co/other',

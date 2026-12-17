@@ -152,11 +152,12 @@ function inspectOriginal(text: string): {issues: string[], offset: number, bodyS
   if (text.includes('\r') || hasControl(text.replaceAll('\n', '').replaceAll('\t', ''))) {
     issues.push('invalid-original')
   }
-  const headers = [...text.matchAll(/^tracked_companies:(?:[ \t]+(?:#.*)?)?$/gm)]
-  const malformedHeader = /^tracked_companies:(?![ \t]|$)/m.test(text)
+  const headerLines = [...text.matchAll(/^tracked_companies:.*$/gm)]
+  const headers = headerLines.filter(match => /^tracked_companies:(?:[ \t]+(?:#.*)?)?$/.test(match[0]))
+  const malformedHeader = headerLines.length > headers.length
   if (headers.length === 0) issues.push(malformedHeader ? 'unsupported-layout' : 'missing-tracked-companies')
   else if (malformedHeader) issues.push('unsupported-layout')
-  if (headers.length > 1) issues.push('multiple-tracked-companies')
+  if (headerLines.length > 1) issues.push('multiple-tracked-companies')
   if (issues.length) return {issues, offset: -1, bodyStart: -1}
 
   const header = headers[0]

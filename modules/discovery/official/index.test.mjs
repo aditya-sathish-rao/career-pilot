@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {confirmOpening, canonicalizeUrl, stableIdFor} from './index.ts'
+import {confirmOpening, canonicalizeUrl, stableIdFor, postingIdOf} from './index.ts'
 
 const lead = {
   source: 'social', excerpt: 'Luna is hiring a Rust Developer',
@@ -76,6 +76,55 @@ test('C3 alternate URLs for one posting collapse to one stable identity', () => 
   assert.notEqual(stableIdFor('https://job-boards.greenhouse.io/luna/jobs/457'), 'greenhouse:luna:456')
 })
 
+test('C3 reserved board slugs and embed tokens keep distinct posting identities', async () => {
+  const embed456 = 'https://boards.greenhouse.io/embed/job_app?for=luna&token=456'
+  const embed789 = 'https://boards.greenhouse.io/embed/job_app?for=luna&token=789'
+  assert.equal(postingIdOf(embed456), '456')
+  assert.notEqual(stableIdFor(embed456), stableIdFor(embed789))
+  assert.equal(postingIdOf('https://job-boards.greenhouse.io/luna/jobs'), undefined)
+  assert.notEqual(stableIdFor('https://job-boards.greenhouse.io/luna/jobs'), 'greenhouse:luna:jobs')
+  const result = await confirmOpening({...lead, 'employer-url': embed456}, transportOf(openListing))
+  assert.equal(result.status, 'confirmed')
+  assert.equal(result['posting-id'], '456')
+})
+
+test('C1 blank fields fall through to alternatives and conflicting employer hints reject', async () => {
+  const blankLeadCompany = await confirmOpening({...lead, company: ' ', employer: 'Luna'}, transportOf({...openListing, company: 'Sol'}))
+  assert.equal(blankLeadCompany.status, 'uncertain')
+  assert.equal(blankLeadCompany.code, 'employer-mismatch')
+  const blankListingCompany = await confirmOpening(lead, transportOf({...openListing, company: ' ', employer: 'Luna'}))
+  assert.equal(blankListingCompany.status, 'confirmed')
+  assert.equal(blankListingCompany.job.company, 'Luna')
+  const fallbackUrl = await confirmOpening(lead, transportOf({...openListing, url: ' ', canonicalUrl: 'https://job-boards.greenhouse.io/luna/jobs/456'}))
+  assert.equal(fallbackUrl.status, 'confirmed')
+  const pidLead = {...lead, 'employer-url': 'https://careers.luna.example/about', 'posting-id': '456'}
+  const fallbackPid = await confirmOpening(pidLead, transportOf({...openListing, url: 'https://careers.luna.example/about', 'posting-id': ' ', postingId: '456'}))
+  assert.equal(fallbackPid.status, 'confirmed')
+  assert.equal(fallbackPid['posting-id'], '456')
+  const fallbackStatus = await confirmOpening(lead, transportOf({...openListing, status: ' ', state: 'closed'}))
+  assert.equal(fallbackStatus.status, 'closed')
+  const fallbackStamp = await confirmOpening(lead, transportOf({...openListing, 'fetched-at': ' ', 'observed-at': '2026-01-02T12:00:00.000Z'}), {clock: () => new Date('2026-01-03T00:00:00.000Z'), maxListingAgeMs: 86400000})
+  assert.equal(fallbackStamp.status, 'confirmed')
+  const listingConflict = await confirmOpening(lead, transportOf({...openListing, company: 'Luna', employer: 'Sol'}))
+  assert.equal(listingConflict.status, 'uncertain')
+  assert.equal(listingConflict.code, 'invalid-listing')
+  const leadConflict = await confirmOpening({...lead, company: 'Luna', employer: 'Sol'}, transportOf(openListing))
+  assert.equal(leadConflict.status, 'uncertain')
+  assert.equal(leadConflict.code, 'employer-mismatch')
+})
+
+test('C3 blank or non-string employer-url falls back without crashing or trusting its host', async () => {
+  const blank = await confirmOpening({...lead, 'employer-url': ' ', 'source-url': 'https://x.com/luna/status/42'}, transportOf({...openListing, url: 'https://x.com/luna/status/42'}))
+  assert.equal(blank.status, 'uncertain')
+  assert.equal(blank.code, 'unofficial-source')
+  const numeric = await confirmOpening({...lead, 'employer-url': 42, 'source-url': 'https://x.com/luna/status/42'}, transportOf({...openListing, url: 'https://x.com/luna/status/42'}))
+  assert.equal(numeric.status, 'uncertain')
+  assert.equal(numeric.code, 'unofficial-source')
+  const arrayHost = await confirmOpening({...lead, 'employer-url': ['https://careers.sol.example/'], 'source-url': 'https://x.com/luna/status/42'}, transportOf({...openListing, url: 'https://careers.sol.example/jobs/789'}))
+  assert.equal(arrayHost.status, 'uncertain')
+  assert.equal(arrayHost.code, 'unofficial-source')
+})
+
 test('C3 uncertain cases stay unconfirmed for the digest only, with stable codes', async () => {
   const cases = [
     ['employer-mismatch', lead, {...openListing, company: 'Sol'}],
@@ -119,6 +168,12 @@ test('C1 stale listing is uncertain when a freshness bound is injected', async (
   const stale = await confirmOpening(lead, transportOf({...openListing, 'fetched-at': '2026-01-01T00:00:00.000Z'}), {clock, maxListingAgeMs: 86400000})
   assert.equal(stale.status, 'uncertain')
   assert.equal(stale.code, 'stale-listing')
+})
+
+test('C1 non-finite clock fails freshness instead of confirming', async () => {
+  const result = await confirmOpening(lead, transportOf({...openListing, 'fetched-at': '2026-01-02T12:00:00.000Z'}), {clock: () => new Date('not-a-date'), maxListingAgeMs: 1000})
+  assert.equal(result.status, 'uncertain')
+  assert.equal(result.code, 'stale-listing')
 })
 
 test('C4 deterministic replay: same inputs, same result, one transport call each', async () => {

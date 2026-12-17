@@ -73,6 +73,8 @@ const officialHosts = new Set([
 ])
 const closedStatuses = new Set(['closed', 'expired', 'filled', 'archived', 'no-longer-accepting', 'not-accepting'])
 const openStatuses = new Set(['open', 'accepting', 'active'])
+const reservedBoardSlugs = new Set(['embed', 'jobs', 'boards', 'identify'])
+const idSegmentPattern = /^\d+$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -86,6 +88,25 @@ function normalizeName(value: string): string {
 }
 function cleanText(value: unknown): string {
   return typeof value === 'string' && !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() : ''
+}
+function firstText(...values: unknown[]): string {
+  for (const value of values) {
+    const text = cleanText(value)
+    if (text) return text
+  }
+  return ''
+}
+function firstId(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value)
+    const text = cleanText(value)
+    if (text) return text
+  }
+  return undefined
+}
+function employerHint(record: {company?: unknown, employer?: unknown}): {value: string, conflict: boolean} {
+  const values = [record.company, record.employer].map(cleanText).filter(Boolean)
+  return {value: values[0] ?? '', conflict: new Set(values.map(normalizeName)).size > 1}
 }
 
 // Canonical form: public HTTPS only, legacy Greenhouse host folded to the
@@ -112,6 +133,18 @@ export function canonicalizeUrl(raw: unknown): string | undefined {
 function segmentsOf(parsed: URL): string[] {
   return parsed.pathname.split('/').filter(Boolean)
 }
+function firstCanonical(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    const canonical = canonicalizeUrl(value)
+    if (canonical) return canonical
+  }
+  return undefined
+}
+function boardOf(parsed: URL): string | undefined {
+  const slug = segmentsOf(parsed)[0] ?? ''
+  if (!slug || reservedBoardSlugs.has(slug.toLowerCase())) return undefined
+  return boardKey(parsed.hostname, slug)
+}
 
 export function postingIdOf(rawUrl: string): string | undefined {
   let parsed: URL
@@ -121,22 +154,25 @@ export function postingIdOf(rawUrl: string): string | undefined {
     if (value) return value
   }
   const segments = segmentsOf(parsed)
-  if (boardKey(parsed.hostname, segments[0] ?? '')) {
+  if ((segments[0] ?? '').toLowerCase() === 'embed') {
+    const token = parsed.searchParams.get('token')?.trim()
+    return token || undefined
+  }
+  if (boardOf(parsed)) {
     if (segments[1] === 'jobs' && segments[2]) return segments[2]
-    if (segments[1]) return segments[1]
+    if (segments[1] && !reservedBoardSlugs.has(segments[1].toLowerCase())) return segments[1]
   }
   for (let i = 0; i + 1 < segments.length; i++) {
-    if ((segments[i] === 'jobs' || segments[i] === 'job') && segments[i + 1]) return segments[i + 1]
+    if ((segments[i] === 'jobs' || segments[i] === 'job') && segments[i + 1] && idSegmentPattern.test(segments[i + 1])) return segments[i + 1]
   }
   const last = segments[segments.length - 1]
-  if (last && (/^\d+$/.test(last) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(last))) return last
+  if (last && idSegmentPattern.test(last)) return last
   return undefined
 }
 
 function stableFor(canonical: string, explicitId: string | undefined): string {
   const parsed = new URL(canonical)
-  const slug = segmentsOf(parsed)[0] ?? ''
-  const board = boardKey(parsed.hostname, slug)
+  const board = boardOf(parsed)
   const pid = explicitId ?? postingIdOf(canonical)
   if (board && pid) return board + ':' + pid
   if (pid) return 'posting:' + parsed.hostname + ':' + pid
@@ -145,7 +181,8 @@ function stableFor(canonical: string, explicitId: string | undefined): string {
 
 // Stable identity for a posting URL: `provider:board:posting-id` on a known
 // board, `posting:<host>:<posting-id>` elsewhere when an ID is in the path or
-// query, otherwise `url:<sha256(canonical-url)>` as in modules/discovery.
+// query, otherwise `url:<sha256(canonical-url)>`. Identity parity with
+// modules/discovery is not guaranteed; coordinator integration follow-up.
 export function stableIdFor(rawUrl: string): string | undefined {
   const canonical = canonicalizeUrl(rawUrl)
   return canonical ? stableFor(canonical, undefined) : undefined
@@ -161,9 +198,9 @@ export async function confirmOpening(
   options: Options = {},
 ): Promise<Confirmation> {
   const lead: Lead = isRecord(leadInput) ? leadInput : ({} as Lead)
-  const candidateRaw = typeof lead['employer-url'] === 'string' && lead['employer-url'].trim()
-    ? lead['employer-url'] : lead['source-url']
-  const candidate = typeof candidateRaw === 'string' ? candidateRaw.trim() : ''
+  const rawEmployer = typeof lead['employer-url'] === 'string' ? lead['employer-url'].trim() : ''
+  const rawSource = typeof lead['source-url'] === 'string' ? lead['source-url'].trim() : ''
+  const candidate = rawEmployer || rawSource
   const provenance: Provenance = {
     source: typeof lead.source === 'string' && lead.source.trim() ? lead.source : 'unknown',
     'source-url': typeof lead['source-url'] === 'string' ? lead['source-url'] : candidate,
@@ -181,50 +218,49 @@ export async function confirmOpening(
   }
   if (!isRecord(raw)) return uncertain('invalid-listing', provenance)
   const listing = raw as OfficialListing
-  const company = cleanText(listing.company ?? listing.employer)
+  const listingEmployer = employerHint(listing)
+  const company = listingEmployer.value
   const title = cleanText(listing.title)
-  const canonical = canonicalizeUrl(listing.url ?? listing.canonicalUrl ?? listing.canonical_url)
-  if (!company || !title || !canonical) return uncertain('invalid-listing', provenance)
+  const canonical = firstCanonical(listing.url, listing.canonicalUrl, listing.canonical_url)
+  if (listingEmployer.conflict || !company || !title || !canonical) return uncertain('invalid-listing', provenance)
   if (listing.description !== undefined && listing.description !== null && typeof listing.description !== 'string') {
     return uncertain('invalid-listing', provenance)
   }
   const description = typeof listing.description === 'string' ? listing.description.trim() : ''
   provenance['official-url'] = canonical
 
-  const leadCompany = cleanText(lead.company ?? lead.employer)
-  if (leadCompany && normalizeName(leadCompany) !== normalizeName(company)) {
+  const leadEmployer = employerHint(lead)
+  if (leadEmployer.conflict) return uncertain('employer-mismatch', provenance)
+  if (leadEmployer.value && normalizeName(leadEmployer.value) !== normalizeName(company)) {
     return uncertain('employer-mismatch', provenance)
   }
 
   const parsed = new URL(canonical)
   const trustedHosts = new Set((options['trusted-hosts'] ?? []).map(h => h.trim().toLowerCase()).filter(Boolean))
-  const employerHost = lead['employer-url'] ? new URL(String(lead['employer-url']).trim()).hostname : undefined
+  const employerUrl = rawEmployer ? candidate : undefined
+  const employerHost = employerUrl ? new URL(employerUrl).hostname : undefined
   const isOfficial = officialHosts.has(parsed.hostname) || trustedHosts.has(parsed.hostname) ||
     (employerHost !== undefined && parsed.hostname === employerHost)
   if (!isOfficial) return uncertain('unofficial-source', provenance)
 
-  const explicitRaw = listing['posting-id'] ?? listing.postingId ?? listing.id
-  const explicitId = (typeof explicitRaw === 'number' && Number.isSafeInteger(explicitRaw)
-    ? String(explicitRaw) : cleanText(explicitRaw)) || undefined
+  const explicitId = firstId(listing['posting-id'], listing.postingId, listing.id)
   const urlId = postingIdOf(canonical)
   const pid = explicitId ?? urlId
   provenance['posting-id'] = pid ?? null
-  const leadPid = cleanText(lead['posting-id']) ||
-    (lead['employer-url'] ? postingIdOf(String(lead['employer-url']).trim()) : undefined)
+  const leadPid = firstId(lead['posting-id']) || (employerUrl ? postingIdOf(employerUrl) : undefined)
   if (leadPid && pid !== leadPid) return uncertain('posting-id-mismatch', provenance)
 
   if (options.maxListingAgeMs !== undefined) {
-    const stamp = listing['fetched-at'] ?? listing['observed-at']
-    const at = typeof stamp === 'string' ? Date.parse(stamp) : NaN
+    const stamp = firstText(listing['fetched-at'], listing['observed-at'])
+    const at = Date.parse(stamp)
     const now = +((options.clock ?? (() => new Date()))())
     if (!Number.isFinite(at) || !Number.isFinite(options.maxListingAgeMs) ||
-        options.maxListingAgeMs < 0 || now - at < 0 || now - at > options.maxListingAgeMs) {
+        !Number.isFinite(now) || options.maxListingAgeMs < 0 || now - at < 0 || now - at > options.maxListingAgeMs) {
       return uncertain('stale-listing', provenance)
     }
   }
 
-  const statusRaw = listing.status ?? listing.state ?? listing['application-status']
-  const status = typeof statusRaw === 'string' ? statusRaw.trim().toLowerCase() : ''
+  const status = firstText(listing.status, listing.state, listing['application-status']).toLowerCase()
   const isClosed = closedStatuses.has(status) || listing.open === false || listing.closed === true
   const isOpen = !isClosed && (openStatuses.has(status) || listing.open === true || listing.closed === false)
   const stableId = stableFor(canonical, explicitId)
